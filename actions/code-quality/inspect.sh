@@ -1,0 +1,65 @@
+#!/usr/bin/env bash
+## Builds one commit and runs the JetBrains tools on it, with the rules beside this script.
+## Usage: inspect.sh <side> <commit>, with SOLUTION and RUNNER_TEMP set.
+##
+## Any failure stops the script. A result file exists only once its tool finishes, so a missing file means that the
+## tool didn't finish. The build log is the exception, because a failed build's log holds its errors.
+set -euo pipefail
+
+side=$1
+commit=$2
+rules="$(cd "$(dirname "$0")" && pwd)/rules"
+out="$RUNNER_TEMP/code-quality/$side"
+
+mkdir -p "$out"
+git worktree add --detach "$out/tree" "$commit"
+cd "$out/tree"
+
+## The pull request can add, rename, or convert the solution.
+if [ "$side" = base ] && [ ! -f "$SOLUTION" ]; then
+  if [ -z "$(git ls-files '*.sln' '*.slnx')" ]; then
+    ## This commit holds no .NET code. Empty results make every finding on the pull request new.
+    touch "$out/build.log" "$out/cleanup.diff"
+    echo '{"runs": [{"results": []}]}' > "$out/inspection.sarif"
+    exit
+  fi
+  found="$(git ls-files ':(glob)*.sln' ':(glob)*.slnx' | head -n 1)"
+  SOLUTION="${found:-$SOLUTION}"
+fi
+if [ ! -f "$SOLUTION" ]; then
+  echo "error : $SOLUTION is not at the root of this commit. Set the solution input in" \
+    ".github/actions/code-quality/action.yml to a solution file at the root." > "$out/build.log"
+  exit 1
+fi
+
+## Removes every rule file in the repository, because one in a folder would override the shared rules there.
+git --icase-pathspecs rm -r --quiet --ignore-unmatch -- \
+  '*.editorconfig' '*.globalconfig' '*.dotsettings' '*.dotsettings.user'
+mkdir -p .config
+cp "$rules/dotnet-tools.json" .config/dotnet-tools.json
+cp "$rules/.editorconfig" .editorconfig
+cp "$rules/Solution.sln.DotSettings" "$SOLUTION.DotSettings"
+
+dotnet tool restore
+
+## The quiet log records only warnings and errors. The end location gives each finding its flagged text. A project can
+## turn its warnings into errors, and an old warning would then stop the build.
+dotnet build "$SOLUTION" -p:RestoreLockedMode=true -p:ErrorEndLocation=true \
+  -p:TreatWarningsAsErrors=false -p:WarningsAsErrors= \
+  "-flp:LogFile=$out/build.log;Verbosity=quiet"
+
+## The disabled settings layers keep a machine's global ReSharper settings out of the result.
+jetbrains=(--no-build "--disable-settings-layers=GlobalAll;GlobalPerProduct" --verbosity=WARN)
+dotnet jb inspectcode "$SOLUTION" "${jetbrains[@]}" --severity=SUGGESTION --output="$out/unfinished.sarif"
+mv "$out/unfinished.sarif" "$out/inspection.sarif"
+
+## Cleanup edits the files in place, so the diff holds each untidy file. Staging first keeps out the tool versions
+## copied above and any file that the build wrote.
+git add --update
+dotnet jb cleanupcode "$SOLUTION" "${jetbrains[@]}" --profile="Custom: Full Cleanup"
+## The pull request's own `.gitattributes` could otherwise hide a change from the diff.
+git -c core.quotePath=false diff --text > "$out/unfinished.diff"
+mv "$out/unfinished.diff" "$out/cleanup.diff"
+
+## Puts the source back, because the report reads each finding's flagged text from it.
+git restore .
