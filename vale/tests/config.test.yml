@@ -1,0 +1,149 @@
+- name: checks the structure of Markdown with Plainsong
+  input: |
+    # Title
+
+    ## Section
+
+    - An item.
+  contains: Plainsong.Tacet
+- name: checks the images and headings in Markdown with A11y
+  input: |
+    # Title
+
+    A lead.
+
+    ### Section
+
+    <img src="a.png">
+  contains:
+    - A11y.AltMissing
+    - A11y.HeadingSkip
+- name: runs only the rules that the config names
+  about: Voices, PlainLanguage, and other packages switch on every rule they have. The package overrides them.
+  input: Obviously, they utilised the tool in order to assist, e.g. the team; it was very fast!
+  want: |
+    1:35:Microsoft.Wordiness:Consider using 'to' instead of 'in order to'.
+    1:35:ai-tells.FillerPhrases:AI filler: 'in order to'. Delete this phrase. The sentence reads the same without it.
+    1:55:Microsoft.Foreign:Use 'for example' instead of 'e.g. '.
+    1:77:Microsoft.Adverbs:Remove 'very' if it's not important to the meaning of the statement.
+    1:77:PlainLanguage.Modifiers:'very' is probably not needed. Cut it, or use a stronger word.
+    1:85:Microsoft.ExclamationPoints:Use exclamation points sparingly.
+    1:86:RedHat.Symbols:Do not use the '!' symbol.
+- name: ignores plain text
+  format: txt
+  input: The behavior is just really robust, e.g. today.
+  want: ''
+- name: ignores AsciiDoc
+  format: adoc
+  input: The behavior is just really robust, e.g. today.
+  want: ''
+- name: ignores HTML
+  format: html
+  input: <p>The behavior is just really robust, e.g. today.</p>
+  want: ''
+- name: keeps the page rules off comments
+  format: py
+  input: |
+    """
+    # Title
+
+    ## Section
+
+    - An item with <img src="a.png">.
+    """
+  want: ''
+- name: ignores markup in a string
+  format: js
+  input: |
+    const image = "<img src='a.png'> <a href='https://example.com'>https://example.com</a>";
+  want: ''
+- name: passes an identifier in backticks in a comment
+  format: py
+  input: |
+    # The `behavior` field changed.
+  want: ''
+- name: passes an identifier in a C# code tag
+  format: cs
+  input: |
+    /// <summary>
+    /// The <c>behavior</c> field changed.
+    /// </summary>
+    /// <param name="behavior">The new value.</param>
+  want: ''
+- name: checks comments in .cpp files and ignores the code
+  format: cpp
+  input: |
+    // The behavior changed.
+    const char* behavior = "behavior";
+  want: |
+    1:8:House.Spelling:Use Australian spelling: 'behaviour' instead of 'behavior'.
+- name: checks comments in .cs files and ignores the code
+  format: cs
+  input: |
+    /// The behavior changed.
+    var behavior = "behavior";
+  want: |
+    1:9:House.Spelling:Use Australian spelling: 'behaviour' instead of 'behavior'.
+- name: checks comments in .css files and ignores the code
+  format: css
+  input: |
+    /* The behavior changed. */
+    .behavior { color: red; }
+  want: |
+    1:8:House.Spelling:Use Australian spelling: 'behaviour' instead of 'behavior'.
+- name: checks comments in .h files and ignores the code
+  format: h
+  input: |
+    // The behavior changed.
+    extern int behavior;
+  want: |
+    1:8:House.Spelling:Use Australian spelling: 'behaviour' instead of 'behavior'.
+- name: checks comments in .js files and ignores the code
+  format: js
+  input: |
+    // The behavior changed.
+    const behavior = "behavior";
+  want: |
+    1:8:House.Spelling:Use Australian spelling: 'behaviour' instead of 'behavior'.
+- name: checks comments in .lua files and ignores the code
+  format: lua
+  input: |
+    -- The behavior changed.
+    local behavior = "behavior"
+  want: |
+    1:8:House.Spelling:Use Australian spelling: 'behaviour' instead of 'behavior'.
+- name: checks comments in .mjs files and ignores the code
+  format: mjs
+  input: |
+    // The behavior changed.
+    export const behavior = "behavior";
+  want: |
+    1:8:House.Spelling:Use Australian spelling: 'behaviour' instead of 'behavior'.
+- name: checks comments in .ps1 files and ignores the code
+  format: ps1
+  input: |
+    # The behavior changed.
+    $behavior = 1
+  want: |
+    1:7:House.Spelling:Use Australian spelling: 'behaviour' instead of 'behavior'.
+- name: checks comments in .py files and ignores the code
+  format: py
+  input: |
+    # The behavior changed.
+    behavior = "behavior"
+  want: |
+    1:7:House.Spelling:Use Australian spelling: 'behaviour' instead of 'behavior'.
+- name: checks comments in .ts files and ignores the code
+  format: ts
+  input: |
+    // The behavior changed.
+    const behavior: string = "behavior";
+  want: |
+    1:8:House.Spelling:Use Australian spelling: 'behaviour' instead of 'behavior'.
+- name: checks comments in .tsx files and ignores the code
+  format: tsx
+  input: |
+    // The behavior changed.
+    const node = <p className="behavior">behavior</p>;
+  want: |
+    1:8:House.Spelling:Use Australian spelling: 'behaviour' instead of 'behavior'.
