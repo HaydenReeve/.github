@@ -140,6 +140,21 @@ class ParseTests(unittest.TestCase):
         found = parse_build(f"{self.root}/A.cs(1,16,1,21): warning CS8602: Possible null. [A.csproj]\n", self.root)
         self.assertTrue(gate([finding(path="A.cs")], found).passes)
 
+    def test_an_emoji_earlier_on_the_line_keeps_the_flagged_text(self):
+        """The tools count columns in UTF-16, where an emoji takes two."""
+        log = f"{self.root}/A.cs(1,{{}},1,{{}}): warning CS0219: Never used. [A.csproj]\n"
+        self.write("A.cs", 'var a = "\U0001F600"; int unused = 1;\n')
+        found = parse_build(log.format(19, 25), self.root)
+        self.assertEqual(found[0].flagged, "unused")
+
+    def test_a_version_bump_keeps_an_old_finding_old(self):
+        for text in ("NU1903: Package 'A.Json' {} has a known vulnerability, https://a.b/GHSA-1", ": Package A {} is old."):
+            base, bumped, other = (parse_build(f"A.csproj : warning {line} [A.sln]\n", self.root) for line in (
+                text.format("12.0.1"), text.format("13.0.0-beta.2"), text.format("12.0.1").replace("A", "B")))
+            self.assertTrue(gate(base, bumped).passes)
+            self.assertFalse(gate(base, other).passes)
+            self.assertIn("13.0.0-beta.2", bumped[0].message)
+
     def test_reads_the_origins_msbuild_writes(self):
         log = (f"{self.root}/A.csproj : warning NU1603: Newer found. [{self.root}/A.sln]\n"
                "MSBUILD : error MSB1009: No project.\n"
@@ -423,6 +438,19 @@ class MarkdownTests(unittest.TestCase):
         self.assertIn("The first error there says why. Fix every item below too.", body)
         self.assertIn("A.cs:4", body)
         self.assertNotIn("Old.cs", body)
+        self.assertIn("warnings-2-cf222e", body)
+        self.assertIn("warnings-1-6e7781", markdown(compare(Side([], {INSPECTION}), Side(head.findings[:1]), {}), CONTEXT))
+
+    def test_a_base_build_with_no_result_is_not_called_broken(self):
+        base = Side([], {COMPILER, INSPECTION, CLEANUP})
+        body = markdown(compare(base, Side([finding()]), {}), CONTEXT)
+        self.assertIn("passes: 1 finding not compared", body)
+        self.assertIn("The base branch's build gave no result, so the check couldn't compare these findings with it. They "
+                      "don't block merging. If the base branch does build, run the job again.", body)
+        broken = markdown(compare(base, Side([finding(level="error")], {INSPECTION, CLEANUP}), {}), CONTEXT)
+        self.assertIn("The base branch's build gave no result. Fix every error below to merge.", broken)
+        for comment in (body, broken):
+            self.assertNotIn("The base branch doesn't build", comment)
 
     def test_a_missing_result_on_the_base_shows_no_net_change(self):
         broken = Side([finding(level="error")], {INSPECTION, CLEANUP})
@@ -494,6 +522,15 @@ class CommandTests(unittest.TestCase):
                     self.assertEqual(code, 1)
                     self.assertIn("did not finish", body)
                     result.write_text(kept)
+
+    def test_the_log_calls_a_finding_new_only_after_a_comparison(self):
+        (self.out / "head" / "build.log").write_text(self.WARNING)
+        (self.out / "head" / "cleanup.diff").write_text(
+            "diff --git a/A.cs b/A.cs\n--- a/A.cs\n+++ b/A.cs\n@@ -1 +1 @@\n-x  y\n+x y\n")
+        (self.out / "base" / "cleanup.diff").unlink()
+        self.assertEqual(self.report()[0], 1)
+        self.assertIn("\nnew warning: A.cs:1: M X1\n", self.log)
+        self.assertIn("\nuncompared warning: A.cs:1: Untidy file.", self.log)
 
     def test_a_tool_that_needs_a_build_is_no_error_in_the_log(self):
         base = self.out / "base"
