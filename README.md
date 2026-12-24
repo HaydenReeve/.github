@@ -51,7 +51,7 @@ Commit each project's `packages.lock.json` if it has one. The build restores in 
 - When a pull request edits the flagged text of an old finding, the finding counts as new.
 - A finding that moves to another file counts as new, unless Git reads the move as a rename of the whole file.
 - The check reads a base branch as broken code when each build error is in a `.cs` file, or has a compiler, SDK, NuGet, or MSBuild code for a mistake in the repository. A base branch whose only solution files are in folders, or whose `global.json` no installed .NET SDK satisfies, also reads as broken code. Any other error counts as a build that didn't finish.
-- Some mistakes give an error like that on every run, such as a package source that no longer exists. The base branch then blocks its own repair, and an owner must lift the required check to merge it.
+- Some mistakes give an error like that on every run, such as a package source that no longer exists. The base branch then blocks its own repair. To merge it, an owner removes the required check from the Main ruleset in the repository's settings, merges, then [applies the rules](#apply-the-rules) again.
 - When a package source is down and NuGet reports only that a package doesn't exist, the base branch reads as broken code. New findings then pass, and the comment says that it couldn't compare them.
 - The check ignores a repository's own `.editorconfig`, `.globalconfig`, and `.DotSettings` files in every folder. It also turns off `TreatWarningsAsErrors` and `WarningsAsErrors`, so an old warning can't stop the build.
 - A pull request can weaken its own check, because GitHub runs the pull request's version of the workflow. The comment names each changed file in `.github/workflows/` and `.github/actions/`, but a changed workflow can also stop the comment. Read those files in the diff before you merge.
@@ -107,6 +107,51 @@ Copy [`.github/workflows/leak_guard.yml`](.github/workflows/leak_guard.yml) and 
 - A rule can match text that isn't a leak, such as the SSH address of a Git remote, or a web route with a user's name. The hooks apply the same rules, so they block it before the first commit.
 - A pull request can silence the credential rule with a `.gitleaks.toml` file, a `.gitleaksignore` file, or a `gitleaks:allow` comment. The diff shows it to the reviewer.
 - A second run of an old job reads the title and the description from the time of that job.
+
+## Repository rules
+
+`rulesets/` holds the rules for every repository, and one command shows which repositories differ from them.
+
+```sh
+python src/rulesets.py
+```
+
+It needs Python 3.11 or later, and the [GitHub CLI](https://cli.github.com) with an admin's login. It only reads, and it exits with an error when a repository differs. It finds the repositories on GitHub and skips forks.
+
+- `rulesets/rules.json` holds the rulesets, the merge settings, and the security settings. The main branch requires the `Leak guard` check everywhere. In a branch name, `{owner}` stands for the owner's handle in lowercase.
+- `rulesets/repositories.json` lists each public repository with the other checks it requires. A repository can also ask for these:
+  - `"release_branches": true` protects `release/*` branches with the rules of the main branch.
+  - `"tested_tags": true` adds the Tested Tags ruleset. It has no bypass, and tells GitHub to refuse a version tag until the checks in `required_checks` pass on its commit. Run each of them on pushes to `main` first, or GitHub refuses every version tag there. `.github` uses it, because the other repositories take its version tags straight away.
+
+### Apply the rules
+
+Name one repository to change only that one, or none to change every one that differs.
+
+```sh
+python src/rulesets.py --apply sts2-ludicrous-speed
+```
+
+The command prints each difference, fixes what it can, then reads the repository again and reports what still differs. It names each change that failed.
+
+- It doesn't change a public repository until `repositories.json` lists it.
+- It keeps a required check that the rules here don't list, and the repository still counts as different. To stop requiring the check, name the repository and add `--remove-check "Docs lint"`.
+- Merge the workflow that runs a new check before you list the check. A required check that never runs blocks every pull request.
+
+### Limits
+
+The rules can't stop everything, and the command reports only what it reads.
+
+- The report has one line for a private repository. GitHub's free plan gives it no rulesets and no automatic merge, so a check can comment there but can't block. After you make a private repository public, add it to `repositories.json` and apply the rules.
+- A pull request runs its own copy of the workflows. It can edit the job behind a required check so that the job always passes, and only the diff shows it.
+- The command doesn't read workflows. A new test job can't block a pull request until you list its check in `repositories.json` and apply the rules.
+- An admin can still change a ruleset or turn it off. The report shows that only when somebody runs it.
+- An admin can still move or delete a version tag.
+- GitHub accepts a tag such as `v1.2.3.4`, because its patterns can't match a version exactly.
+- Without Tested Tags, a version tag can go on a commit whose tests fail.
+- Tested Tags reads the results on the commit, and doesn't check that the commit is on `main`.
+- GitHub's documentation says that a tag ruleset can require checks, but GitHub hasn't refused a tag here yet. Dependabot offers the tag itself to other repositories, so check that `Unit tests` and `House tests` passed on a commit before you tag it.
+- The command reports a ruleset that `rules.json` doesn't have, and never deletes it.
+- It checks the settings in `rules.json` and no others.
 
 ## Prose rules
 
@@ -172,7 +217,7 @@ vale sync
 vale test styles/House config.test.yml
 ```
 
-A version tag such as `v1.2.3` publishes a release with `House.zip`. A pre-release tag publishes nothing.
+A version tag such as `v1.2.3` publishes `House.zip` only after the unit tests and the `House` tests pass on its commit. A pre-release tag publishes nothing. Other repositories receive the tag itself, so read the Limits under [Repository rules](#repository-rules) before you tag.
 
 The repository's leak guard blocks commits and pushes that contain personal or machine-specific data. See the [hooks README](.githooks/README.md) to set it up once in each clone.
 
@@ -180,7 +225,8 @@ The repository's leak guard blocks commits and pushes that contain personal or m
 
 - `actions/code-quality/` holds the action, the script that runs the tools, and the .NET rules. Repositories call the action by this path, so it stays here.
 - `actions/leak-guard/` holds the action that runs the leak guard on a pull request.
-- `src/` holds a Python module for each check, which applies its gate and writes its comment.
+- `rulesets/` holds the rules for every repository, and `src/rulesets.py` reports and applies them.
+- `src/` also holds a Python module for each check, which applies its gate and writes its comment.
 - `tests/` holds the tests of the checks. `tests/comments/` holds the comments they expect, and `tests/recorded/` holds real output from the .NET tools.
 - `vale/House/` holds the Vale package. Its folder and the released zip are both named `House`.
 - `vale/tests/` holds the tests of the package.
