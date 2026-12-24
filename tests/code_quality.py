@@ -142,6 +142,8 @@ public class TidyTests
     }
 }
 """
+# Cleanup would lay this out again, but the check doesn't cover it.
+DATA = "<list><item   name='a'/>\n\n\n</list>\n"
 FAULTS = """using System;
 using System.IO;
 using System.Security.Cryptography;
@@ -262,7 +264,7 @@ BASE = {"App.sln": SOLUTION, "src/App/App.csproj": PROJECT, "src/App/Old.cs": OL
         "src/App/.editorconfig": OWN_RULES, "tests/App.Tests/App.Tests.csproj": TEST_PROJECT,
         "tests/App.Runner.Tests/App.Runner.Tests.csproj": RUNNER_PROJECT}
 CLEAN = {**BASE, "src/App/Old.cs": OLD.replace("return  name", "return name"), "src/App/Tidy.cs": TIDY,
-         "tests/App.Tests/TidyTests.cs": TESTS,
+         "src/App/data.xml": DATA, "tests/App.Tests/TidyTests.cs": TESTS,
          "tests/App.Runner.Tests/TidyTests.cs": RUNNER_TESTS}
 FAULTY = {**BASE, "src/App/Old.cs": SWAPPED, "src/App/Faults.cs": FAULTS, "src/App/Untidy.cs": UNTIDY,
           "src/Outside/Outside.csproj": OUTSIDE, ".github/workflows/code_quality.yml": "on: workflow_dispatch\n"}

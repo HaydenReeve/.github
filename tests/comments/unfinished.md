@@ -24,7 +24,7 @@
 
   ```sh
   dotnet tool restore
-  dotnet jb cleanupcode App.sln --profile="Custom: Full Cleanup" --disable-settings-layers="GlobalAll;GlobalPerProduct"
+  dotnet jb cleanupcode App.sln --include="**/*.cs" --profile="Custom: Full Cleanup" --disable-settings-layers="GlobalAll;GlobalPerProduct"
   ```
 
 ### Details

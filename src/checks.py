@@ -434,7 +434,7 @@ def results(verdict: Verdict, new: list[Finding], context: Context) -> list[str]
             lines += ["", "  These commands clean up the whole solution, including files that were untidy before this "
                       "pull request. Commit only the files listed above. The job log lists every file and shows each "
                       "change.", "", "  ```sh", "  dotnet tool restore",
-                      f'  dotnet jb cleanupcode {context.target} --profile="Custom: Full Cleanup" '
+                      f'  dotnet jb cleanupcode {context.target} --include="**/*.cs" --profile="Custom: Full Cleanup" '
                       '--disable-settings-layers="GlobalAll;GlobalPerProduct"', "  ```"]
     return lines + unchecked(verdict.change, context)
 

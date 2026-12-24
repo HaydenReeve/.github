@@ -32,7 +32,7 @@
 
   ```sh
   dotnet tool restore
-  dotnet jb cleanupcode App.sln --profile="Custom: Full Cleanup" --disable-settings-layers="GlobalAll;GlobalPerProduct"
+  dotnet jb cleanupcode App.sln --include="**/*.cs" --profile="Custom: Full Cleanup" --disable-settings-layers="GlobalAll;GlobalPerProduct"
   ```
 - ❌ **1 project outside the solution**
   - [<code>Outside.csproj</code>](https://github.com/o/r/blob/abcdef1234567/src/Outside/Outside.csproj)

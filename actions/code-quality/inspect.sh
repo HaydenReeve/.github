@@ -71,9 +71,10 @@ dotnet jb inspectcode "$SOLUTION" "${jetbrains[@]}" --severity=SUGGESTION "--pro
 mv "$out/unfinished.sarif" "$out/inspection.sarif"
 
 ## Cleanup edits the files in place, so the diff holds each untidy file. Staging first keeps out the tool versions
-## copied above and any file that the build wrote.
+## copied above and any file that the build wrote. By default the tool also lays out XML files, such as `app.config` and
+## `Directory.Build.props`. The limit keeps this check to C#.
 git add --update
-dotnet jb cleanupcode "$SOLUTION" "${jetbrains[@]}" --profile="Custom: Full Cleanup"
+dotnet jb cleanupcode "$SOLUTION" "${jetbrains[@]}" --profile="Custom: Full Cleanup" "--include=**/*.cs"
 ## The pull request's own `.gitattributes` could otherwise hide a change from the diff.
 git -c core.quotePath=false diff --text > "$out/unfinished.diff"
 mv "$out/unfinished.diff" "$out/cleanup.diff"

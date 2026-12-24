@@ -12,7 +12,7 @@ The tools don't read a project that the solution leaves out, and they don't repo
 
 Write the reason in at least three words, in a comment on the same line or directly above. An attribute such as `SuppressMessage` can hold the reason in its `Justification`.
 
-A file is untidy when `jb cleanupcode` would change it. Each untidy file counts as one warning.
+A `.cs` file is untidy when `jb cleanupcode` would change it. Each untidy file counts as one warning.
 
 These rules block a new finding in every project that doesn't already silence them:
 
