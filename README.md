@@ -216,6 +216,72 @@ The rules can't stop everything, and the command reports only what it reads.
 - The command reports a ruleset that `rules.json` doesn't have, and never deletes it.
 - It checks the settings in `rules.json` and no others.
 
+## Prose quality
+
+`actions/prose-quality` fails a pull request that adds text which breaks the [prose rules](#prose-rules). It never fails one for text that was there before.
+
+It reads every Markdown file, the comments in code, and the pull request's title and description. The rules come from `vale/House` at the version your repository calls. Both the base branch and the pull request are read with the same rules, so an update to the rules never blocks a pull request.
+
+| Result | Outcome |
+| --- | --- |
+| A new error or warning in a Markdown file or a code comment | Fails, even when the pull request fixes another one |
+| An error or a warning in the title or the description | Fails, and the check runs again when you edit them |
+| A finding that is also on the base branch, even when its line moved or its file has a new name | Passes |
+| A new suggestion | Passes |
+| A new suppression without a reason | Fails |
+| A new suppression with a reason | Passes, and the comment lists it |
+| A change to `.vale.ini` or to the files that run this check | Passes, and the comment names each file |
+| The title and the description of a pull request from Dependabot | Not read |
+| A download that fails, or a missing rule package | Fails, and the comment asks you to run the job again |
+
+A pull request that changes a Markdown file gets one comment, and later runs update it. When only code changes, the comment appears only if there is something to fix or to read. The report of a pull request from a fork is only in the job summary.
+
+### Exempt text that must not change
+
+You can exempt whole files, or a passage in one.
+
+For whole files, such as a folder of quotes or a licence notice, add a section to the `.vale.ini` at the root of your repository. [Change a rule](#change-a-rule) shows how. The check reads the sections, and ignores the lines above the first one.
+
+To exempt a passage, put it between two comments, and give the reason in three words or more. The reason goes in a second comment on the same line, or directly above.
+
+```markdown
+<!-- vale off --> <!-- Quoted from the release notes. -->
+
+The behavior of the color picker is new.
+
+<!-- vale on -->
+```
+
+`<!-- vale House.Spelling = NO -->` switches off one rule, and `<!-- vale House.Spelling = YES -->` switches it on again. In code, write the same comments inside a code comment. They do nothing in a title or a description.
+
+### Use it
+
+Create `.github/actions/prose-quality/action.yml`, with the newest tag of this repository as the version. GitHub's built-in token can't merge a change to a workflow file, so this separate file lets a Dependabot update merge itself.
+
+```yaml
+name: Prose quality
+description: Runs the shared check on this repository. The version appears only here.
+
+runs:
+  using: composite
+  steps:
+    - uses: HaydenReeve/.github/actions/prose-quality@<version>
+```
+
+Copy [`.github/workflows/prose_quality.yml`](.github/workflows/prose_quality.yml) and change its last line to `uses: ./.github/actions/prose-quality`. In `.github/dependabot.yml`, add `/.github/actions/prose-quality` to the `directories` list. After you merge the workflow, add `Prose quality` to the repository's checks in `rulesets/repositories.json`, and [apply the rules](#apply-the-rules).
+
+### Limits
+
+Some text that breaks a rule can still pass, and some old text can block.
+
+- The check pairs findings by file, rule, and flagged text, and it ignores line numbers. A pull request can fix one finding and add another with the same rule and text in the same file, and the check then passes it. A rule about long sentences flags only the first word, so a swap of two long sentences that both start with "The" passes.
+- When a pull request edits the flagged text of an old finding, the finding counts as new. So does a finding that moves to another file, unless Git reads the move as a rename of the whole file.
+- It reads comments only in the file types that [Prose rules](#prose-rules) lists. It doesn't read text in JSON or YAML files, comments in PowerShell files, commit messages, or issues.
+- Text that a pull request adds to a passage or a folder that was already exempt passes, and the comment doesn't list it.
+- It counts the words of a reason, and can't tell a good one from a bad one. The comment lists each reason for you to judge.
+- A suppression counts even where Vale ignores it, such as inside a block of example code. One that follows a backtick or a quote mark doesn't count.
+- A pull request can change the workflow that runs the check, or the version it calls. The comment names a change to those files, but a changed workflow can also stop the comment.
+
 ## Prose rules
 
 `vale/House` is a [Vale](https://vale.sh) package that checks Markdown and code comments.
@@ -246,7 +312,7 @@ Older versions apply the public packages last, so they override these rules.
 
 ### Change a rule
 
-Settings in your `.vale.ini` apply after the package's own.
+Settings in your `.vale.ini` apply after the package's own. The [Prose quality](#prose-quality) check reads them too.
 
 Start a Markdown section with `[**/*.md]`, because this package overrides many settings in a plain `[*.md]` section. For example, these lines switch off one rule in Markdown, and every rule in a folder of quoted text:
 
@@ -272,7 +338,7 @@ python -m unittest discover -s tests
 
 `test_real_tools.py` takes a few minutes, because it builds a small solution and runs the JetBrains tools on it. For a quick run while you work, add `-p test_checks.py`.
 
-The `House` tests need Vale 3.33.1 or later. They install the package with `vale sync`, then run it on short samples.
+`test_prose.py` and the `House` tests need Vale 3.33.1 or later. The `House` tests install the package with `vale sync`, then run it on short samples.
 
 ```sh
 cd vale/tests
@@ -289,13 +355,14 @@ The repository's leak guard blocks commits and pushes that contain personal or m
 - `actions/code-quality/` holds the action, the script that runs the tools, and the .NET rules. Repositories call the action by this path, so it stays here.
 - `actions/unit-tests/` holds the action that runs a repository's unit tests.
 - `actions/leak-guard/` holds the action that runs the leak guard on a pull request.
+- `actions/prose-quality/` holds the action that runs Vale on a pull request.
 - `rulesets/` holds the rules for every repository, and `src/rulesets.py` reports and applies them.
 - `src/` also holds a Python module for each check, which applies its gate and writes its comment.
 - `tests/` holds the tests of the checks. `tests/comments/` holds the comments they expect, and `tests/recorded/` holds real output from the .NET tools.
 - `vale/House/` holds the Vale package. Its folder and the released zip are both named `House`.
 - `vale/tests/` holds the tests of the package.
 - `.githooks/` holds the leak guard's script, its credential rules, and the git hooks.
-- `.github/workflows/` holds the test workflows, the leak guard workflow, and the release. A ruleset requires the `Unit tests` job by that name.
+- `.github/workflows/` holds the test workflows, the leak guard and prose quality workflows, and the release. A ruleset requires the `Unit tests` job by that name.
 
 ## Licence
 
