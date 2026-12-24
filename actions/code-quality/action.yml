@@ -40,7 +40,7 @@ runs:
         dotnet-version: 10.0.x
 
     ## The setup step tells GitHub to show every compiler warning on the run's page, old ones included. The report
-    ## covers only the new ones.
+    ## already lists the new ones apart from the old.
     - name: Keep old warnings off the run's page
       if: steps.scope.outputs.run == 'true'
       shell: bash
