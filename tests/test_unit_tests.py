@@ -175,6 +175,7 @@ class UnitTestsAction(unittest.TestCase):
 
     def test_a_run_that_finds_no_test_blocks(self):
         for output in ("", "Ran 0 tests in 0.000s\n\nOK\n", "Ran 2 tests in 0.000s\n\nOK (skipped=2)\n",
+                       f"...s\n{'-' * 70}\nRan 1 test in 0.000s\n\nOK (skipped=1)\n",
                        "Skipped! - Failed:     0, Passed:     0, Skipped:     5, Total:     5, Duration: 3 ms\n",
                        "No test is available in A.dll.\n"):
             with self.subTest(output):

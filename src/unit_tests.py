@@ -48,10 +48,12 @@ def read(outcome: str, output: str) -> Tests:
     output = output.strip("\n")
     passed = sum(1 if "pass" in match.groups() else int(match[match.lastindex]) for match in PASSED.finditer(output))
     skips = list(SKIPPED.finditer(output))
-    # `unittest` counts a skipped test in its total. It counts a skipped subtest or class only as a skip, so the total
-    # can be too low, and the dots then give the number. A test that prints can break up the dots.
-    passed = max(passed - sum(int(match[1]) for match in skips if match[1]),
-                 sum(line.count(".") for line in PROGRESS.findall(output)))
+    # `unittest` counts a skipped test in its total. It counts a skipped subtest, or a class that skips itself during
+    # its setup, only as a skip, so the total can be too low, and the dots then give the number. A test that prints can
+    # break up the dots or add its own, so a line with more characters than results doesn't count.
+    skipped = sum(int(match[1]) for match in skips if match[1])
+    dots = "".join(PROGRESS.findall(output))
+    passed = max(passed - skipped, dots.count(".") if len(dots) <= passed + skipped else 0)
     # Playwright draws a line after each name, and `unittest` gives a test's own name before its full one.
     failed = list(dict.fromkeys(re.sub(r"^(\S+) \((\S+\.\1)\)", r"\2", name).rstrip(" ─")
                                 for name in FAILED.findall(output)))
