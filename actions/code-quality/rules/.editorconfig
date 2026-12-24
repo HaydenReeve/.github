@@ -29,21 +29,6 @@ max_line_length = off
 # CS1591: Missing XML comment for publicly visible type or member
 dotnet_diagnostic.cs1591.severity = warning
 
-# CS1570: XML comment has badly formed XML
-dotnet_diagnostic.cs1570.severity = warning
-
-# CS1572: XML comment has a param tag, but there is no parameter by that name
-dotnet_diagnostic.cs1572.severity = warning
-
-# CS1573: Parameter has no matching param tag in the XML comment (but other parameters do)
-dotnet_diagnostic.cs1573.severity = warning
-
-# CS1574: XML comment has cref attribute that could not be resolved
-dotnet_diagnostic.cs1574.severity = warning
-
-# CS1587: XML comment is not placed on a valid language element
-dotnet_diagnostic.cs1587.severity = warning
-
 # IDE0058 and IDE0059: a result or a value that nothing uses. A discard, `_ =`, says that it was meant. A severity after
 # an option's value, such as `true:warning`, has no effect in a build for .NET 8 or older.
 dotnet_diagnostic.ide0058.severity = warning
@@ -160,49 +145,6 @@ csharp_using_directive_placement = outside_namespace:silent
 csharp_style_allow_blank_line_after_colon_in_constructor_initializer_experimental = false
 csharp_style_allow_blank_lines_between_consecutive_braces_experimental = false
 csharp_style_allow_embedded_statements_on_same_line_experimental = false
-
-#### C# Formatting Rules ####
-
-# New line preferences
-csharp_new_line_before_catch = true
-csharp_new_line_before_else = true
-csharp_new_line_before_finally = true
-csharp_new_line_before_members_in_anonymous_types = true
-csharp_new_line_before_members_in_object_initializers = true
-csharp_new_line_before_open_brace = all
-csharp_new_line_between_query_expression_clauses = true
-
-# Indentation preferences
-csharp_indent_block_contents = true
-csharp_indent_braces = false
-csharp_indent_case_contents = true
-csharp_indent_case_contents_when_block = true
-csharp_indent_labels = no_change
-csharp_indent_switch_labels = true
-
-# Space preferences
-csharp_space_after_cast = false
-csharp_space_after_colon_in_inheritance_clause = true
-csharp_space_after_comma = true
-csharp_space_after_dot = false
-csharp_space_after_keywords_in_control_flow_statements = true
-csharp_space_after_semicolon_in_for_statement = true
-csharp_space_around_binary_operators = before_and_after
-csharp_space_around_declaration_statements = ignore
-csharp_space_before_colon_in_inheritance_clause = true
-csharp_space_before_comma = false
-csharp_space_before_dot = false
-csharp_space_before_open_square_brackets = false
-csharp_space_before_semicolon_in_for_statement = false
-csharp_space_between_empty_square_brackets = false
-csharp_space_between_method_call_empty_parameter_list_parentheses = false
-csharp_space_between_method_call_name_and_opening_parenthesis = false
-csharp_space_between_method_call_parameter_list_parentheses = false
-csharp_space_between_method_declaration_empty_parameter_list_parentheses = false
-csharp_space_between_method_declaration_name_and_open_parenthesis = false
-csharp_space_between_method_declaration_parameter_list_parentheses = false
-csharp_space_between_parentheses = false
-csharp_space_between_square_brackets = false
 
 #### .NET Conventions ####
 
