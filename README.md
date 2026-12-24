@@ -109,7 +109,7 @@ Copy [`.github/workflows/leak_guard.yml`](.github/workflows/leak_guard.yml) and 
 - A pass after a rewrite doesn't mean that the leak is gone. GitHub keeps the old commits, and its support team removes only sensitive data that you can't revoke.
 - The check doesn't know any private name, because a public check can't hold the list of them. Only the local hooks apply the `identity` and `denylist` rules.
 - It doesn't read a commit's author name or email address, the name of the branch, or a file that Git calls binary. Git calls a UTF-16 file binary.
-- In a file's name, it finds a user profile path only at the root of the repository, such as `home/<user>/notes.txt`. The same folders deeper in the repository pass.
+- In a file's name, it finds a user profile path only at the root of the repository, such as `home/<user>/notes.txt`. The same folders deeper in the repository can pass.
 - It doesn't read issues, comments, reviews, or release notes.
 - The credential rule skips files that `gitleaks` expects to be safe, such as an SVG image, an npm lock file, or any file with `gitleaks.toml` in its path, including the shared one. It also skips the files of a merge of three or more branches. The other rules read both. A match that looks like a placeholder to `gitleaks` passes, such as an AWS key that ends in `EXAMPLE`.
 - Some types of credential pass when they touch other text. In a file's name, a commit message, the title, or the description, a `-`, `_`, `~`, `+`, or `=` beside the key can hide it, as in `<key>-old.txt`. Any other punctuation that joins a key to other text can hide one that contains dots or slashes itself, as in `<SendGrid key>.txt`. Inside a file, most punctuation can hide a key. When a file's name passes this way, a leak inside that file makes the comment and the job log show the name.
@@ -165,7 +165,7 @@ Put an identifier in backticks to exempt it, such as `` `color` ``. That works i
 
 A test names something that a user would notice, and gives a real input against an expected outcome. Aim for few, strong tests, and remove a test of mechanics once an outcome test covers it. Break the thing that a new test guards, and watch the test fail before you trust it.
 
-Run the tests from the repository root, in Git Bash on Windows. They need Git, PowerShell 7, Python 3.11 or later, and the .NET 10 SDK. A missing tool fails a test.
+Run the tests from the repository root, in Git Bash on Windows. They need Git 2.41 or later, [gitleaks](https://github.com/gitleaks/gitleaks), PowerShell 7, Python 3.11 or later, and the .NET 10 SDK. A missing tool fails a test.
 
 ```sh
 python -m unittest discover -s tests
@@ -193,7 +193,7 @@ The repository's leak guard blocks commits and pushes that contain personal or m
 - `tests/` holds the tests of the checks. `tests/comments/` holds the comments they expect, and `tests/recorded/` holds real output from the .NET tools.
 - `vale/House/` holds the Vale package. Its folder and the released zip are both named `House`.
 - `vale/tests/` holds the tests of the package.
-- `.githooks/` holds the leak guard's script and git hooks.
+- `.githooks/` holds the leak guard's script, its credential rules, and the git hooks.
 - `.github/workflows/` holds the test workflows, the leak guard workflow, and the release. A ruleset requires the `Unit tests` job by that name.
 
 ## Licence
