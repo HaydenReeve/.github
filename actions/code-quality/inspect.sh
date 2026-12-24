@@ -3,7 +3,8 @@
 ## Usage: inspect.sh <side> <commit>, with SOLUTION and RUNNER_TEMP set.
 ##
 ## Any failure stops the script. A result file exists only once its tool finishes, so a missing file means that the
-## tool didn't finish. The build log is the exception, because a failed build's log holds its errors.
+## tool didn't finish. The build log is the exception, because a failed build's log holds its errors. The report reads
+## an error with the code `setup` as a mistake in the repository.
 set -euo pipefail
 
 side=$1
@@ -27,10 +28,20 @@ if [ "$side" = base ] && [ ! -f "$SOLUTION" ]; then
   SOLUTION="${found:-$SOLUTION}"
 fi
 if [ ! -f "$SOLUTION" ]; then
-  echo "error : $SOLUTION is not at the root of this commit. Set the solution input in" \
+  echo "error setup: $SOLUTION is not at the root of this commit. Set the solution input in" \
     ".github/actions/code-quality/action.yml to a solution file at the root." > "$out/build.log"
   exit 1
 fi
+
+## This commit doesn't build when its `global.json` rules out every installed SDK.
+if ! dotnet --version > /dev/null; then
+  echo "error setup: No installed .NET SDK meets the version in global.json." > "$out/build.log"
+  exit 1
+fi
+
+## No tool reads a project that the solution leaves out. The report fails the check for each one.
+comm -23 <(git --icase-pathspecs -c core.quotePath=false ls-files '*.csproj' | sort) \
+  <(dotnet sln "$SOLUTION" list | tr '\\' '/' | tr --delete '\r' | sort) > "$out/outside"
 
 ## Removes every rule file in the repository, because one in a folder would override the shared rules there.
 git --icase-pathspecs rm -r --quiet --ignore-unmatch -- \

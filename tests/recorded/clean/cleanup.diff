@@ -1,0 +1,12 @@
+diff --git a/src/App/Old.cs b/src/App/Old.cs
+index 97a29ef..f8797c6 100644
+--- a/src/App/Old.cs
++++ b/src/App/Old.cs
+@@ -9,6 +9,6 @@ public static class Old
+ 
+     public static string Name(int number)
+     {
+-        return number.ToString().ToString();
++        return number.ToString();
+     }
+ }

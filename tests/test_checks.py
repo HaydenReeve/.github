@@ -1,339 +1,379 @@
-"""Tests the shared check module. Run with `python -m unittest discover -s tests` from the repository root."""
+"""Gives the shared check module the results of the tools, and reads the exit code and the comment.
+
+`recorded/` holds what `dotnet` and `jb` wrote about the seeded pull request, with `{root}` in place of the folder they
+ran in. Each inspection report keeps only the fields that the check reads. `test_real_tools.py` runs the tools again.
+"""
 
 import json
-import os
 import re
-import shutil
-import subprocess
-import sys
 import tempfile
 import unittest
 from pathlib import Path
 
-ROOT = Path(__file__).parents[1]
-MODULE = ROOT / "src" / "checks.py"
-sys.path.insert(0, str(MODULE.parent))
+from code_quality import (
+    ACTION, BASE, BROKEN, CLEAN, FAULTY, INSPECT_BASE, INSPECT_HEAD, REPORT, ROOT, SCOPE, PullRequest, expected)
 
-from checks import (  # noqa: E402
-    CLEANUP, COMPILER, INSPECTION, Context, Finding, Side, compare, markdown, parse_build, parse_cleanup,
-    parse_inspection, read_side, without_repeats)
-
-CONTEXT = Context("A.sln", "https://github.com/o/r/blob/abc", "https://github.com/o/r/actions/runs/1", "abcdef1234567")
-
-
-def finding(flagged="first", path="src/A.cs", line=4, rule="CS8602", level="warning", tool=COMPILER):
-    return Finding(tool, path, line, rule, "Possible null.", level, flagged)
-
-
-def gate(base, head, moved=None):
-    """Compares two lists of findings from tools that all finished."""
-    return compare(Side(base), Side(head), moved or {})
-
-
-def finish(folder):
-    """Writes the results of a side where every tool finished and found nothing."""
-    (folder / "tree").mkdir(parents=True)
-    for name, content in (("build.log", ""), ("inspection.sarif", '{"runs": [{"results": []}]}'), ("cleanup.diff", "")):
-        (folder / name).write_text(content)
-
-
-def run_module(temp):
-    """Runs the module as the action does. Gives its exit code, its log, and the comment."""
-    env = {**os.environ, "RUNNER_TEMP": str(temp), "SOLUTION": "A.sln", "GITHUB_RUN_ID": "1", "GITHUB_SHA": "abc",
-           "GITHUB_SERVER_URL": "https://github.com", "GITHUB_REPOSITORY": "o/r",
-           "GITHUB_STEP_SUMMARY": str(temp / "summary.md")}
-    run = subprocess.run([sys.executable, str(MODULE)], env=env, capture_output=True, encoding="utf-8")
-    return run.returncode, run.stdout, (temp / "code-quality" / "comment.md").read_text(encoding="utf-8")
+EMPTY = '{"runs": [{"results": []}]}'
+# What a build writes when a download fails, and then what it writes when something stops it.
+NO_RESULT = (
+    "/sdk/NuGet.targets(196,5): error : Failed to download package 'Some.Package.1.0.0' from "
+    "'https://api.nuget.org/some.package.1.0.0.nupkg'. [{root}/App.sln]\n"
+    "/sdk/NuGet.targets(196,5): error : Response status code does not indicate success: 503. [{root}/App.sln]\n",
+    "/sdk/NuGet.targets(196,5): error : The feed 'nuget.org' lists package 'Some.Package.1.0.0' but multiple "
+    "attempts to download the nupkg have failed. The feed is invalid, or packages were removed. [{root}/App.sln]\n",
+    "{root}/App.csproj : error NU1301: Unable to load the service index for source https://api.nuget.org/index.json. "
+    "[{root}/App.sln]\n",
+    "{root}/App.csproj : error : Could not resolve SDK \"Some.Sdk\".\n"
+    "{root}/App.csproj : error :   Failed to download package 'Some.Sdk.1.0.0' from 'https://api.nuget.org/some'.\n"
+    "{root}/App.csproj : error MSB4236: The SDK 'Some.Sdk/1.0.0' specified could not be found.\n",
+    "{root}/App.csproj : warning : Unable to load the service index for source https://api.nuget.org/index.json.\n"
+    "{root}/App.csproj : error MSB4236: The SDK 'Some.Sdk/1.0.0' specified could not be found.\n",
+    "MSBUILD : error MSB4166: Child node \"2\" exited prematurely. Shutting down.\n",
+    "/sdk/Microsoft.CSharp.Core.targets(89,5): error MSB6006: \"csc.dll\" exited with code 137. [{root}/App.csproj]\n",
+    "CSC : error CS0016: Could not write to output file 'A.dll' -- 'No space left on device' [{root}/App.csproj]\n",
+    "CSC : error CS8104: An error occurred while writing the output file: System.IO.IOException: No space left on "
+    "device. [{root}/App.csproj]\n",
+    "MSBUILD : error MSB4014: The build stopped unexpectedly because of an internal failure.\n",
+    "MSBUILD : error MSB5003: Failed to create a temporary file. Temporary files folder is full or its path is "
+    "incorrect. No space left on device\n",
+    # The next project then can't find what the first one didn't write.
+    "/sdk/Microsoft.Common.targets(5,5): error MSB3021: Unable to copy file \"A.dll\". No space left on device\n"
+    "CSC : error CS0006: Metadata file 'A.dll' could not be found [{root}/App.csproj]\n")
 
 
-class GateTests(unittest.TestCase):
-    def test_a_new_error_blocks(self):
-        self.assertFalse(gate([], [finding(level="error", tool=INSPECTION)]).passes)
+class ReportTests(unittest.TestCase):
+    """Runs the action's Report step on results that a test writes."""
 
-    def test_a_new_warning_blocks(self):
-        self.assertFalse(gate([], [finding()]).passes)
+    maxDiff = None
 
-    def test_a_new_suggestion_passes(self):
-        verdict = gate([], [finding(level="suggestion")])
-        self.assertTrue(verdict.passes)
-        self.assertEqual(len(verdict.new), 1)
-
-    def test_fixing_one_while_adding_another_blocks(self):
-        for added in (finding("second"), finding(rule="CS0219"), finding(path="src/B.cs"),
-                      finding("second", level="error", tool=INSPECTION)):
-            verdict = gate([finding()], [added])
-            self.assertFalse(verdict.passes)
-            self.assertEqual((verdict.new, verdict.fixed), ([added], [finding()]))
-
-    def test_a_second_copy_of_an_old_finding_blocks(self):
-        verdict = gate([finding()], [finding(), finding(line=9)])
-        self.assertFalse(verdict.passes)
-        self.assertEqual((len(verdict.new), len(verdict.old)), (1, 1))
-
-    def test_a_moved_line_passes(self):
-        self.assertTrue(gate([finding(line=4)], [finding(line=40)]).passes)
-
-    def test_a_renamed_file_passes(self):
-        self.assertTrue(gate([finding()], [finding(path="lib/B.cs")], {"src/A.cs": "lib/B.cs"}).passes)
-
-    def test_identical_findings_on_both_sides_pass(self):
-        both = [finding(), finding("second"), finding(level="error", tool=INSPECTION)]
-        verdict = gate(both, both)
-        self.assertTrue(verdict.passes)
-        self.assertEqual((verdict.old, verdict.new, verdict.fixed), (both, [], []))
-
-    def test_a_fix_passes(self):
-        verdict = gate([finding(), finding("second")], [finding()])
-        self.assertTrue(verdict.passes)
-        self.assertEqual(verdict.fixed, [finding("second")])
-
-    def test_an_unfinished_tool_blocks(self):
-        for tool in (COMPILER, INSPECTION, CLEANUP):
-            self.assertFalse(compare(Side([]), Side([], {tool}), {}).passes)
-        for tool in (INSPECTION, CLEANUP):
-            self.assertFalse(compare(Side([], {tool}), Side([]), {}).passes)
-
-    def test_an_unfinished_tool_fixes_nothing(self):
-        verdict = compare(Side([finding(tool=CLEANUP)]), Side([], {CLEANUP}), {})
-        self.assertEqual(verdict.fixed, [])
-
-    def test_a_warning_that_becomes_an_error_blocks(self):
-        both = [finding(level=level, tool=INSPECTION) for level in ("warning", "error")]
-        self.assertFalse(gate(*([one] for one in both)).passes)
-
-    def test_a_broken_build_blocks_even_when_the_base_was_broken(self):
-        self.assertFalse(gate([finding(level="error")], [finding(level="error")]).passes)
-
-    def test_nothing_blocks_a_pull_request_that_repairs_the_base(self):
-        findings = [finding(), finding(tool=INSPECTION, level="error"), finding(tool=CLEANUP)]
-        for base in (Side([finding(level="error")], {INSPECTION, CLEANUP}),
-                     Side([], {COMPILER, INSPECTION, CLEANUP})):
-            verdict = compare(base, Side(findings), {})
-            self.assertTrue(verdict.passes)
-            self.assertEqual((verdict.new, verdict.old, verdict.fixed), (findings, [], []))
-            self.assertFalse(compare(base, Side([], {INSPECTION}), {}).passes)
-
-
-class ParseTests(unittest.TestCase):
     def setUp(self):
-        self.root = Path(self.enterContext(tempfile.TemporaryDirectory())).resolve()
+        self.pull = PullRequest(Path(self.enterContext(tempfile.TemporaryDirectory())))
 
-    def write(self, path, content):
-        (self.root / path).parent.mkdir(parents=True, exist_ok=True)
-        (self.root / path).write_text(content, encoding="utf-8")
+    def write(self, side, files, build="", inspection=EMPTY, cleanup=""):
+        """Writes one commit's source and its results. A result of `None` is a tool that didn't finish."""
+        folder = self.pull.out / side
+        (folder / "tree").mkdir(parents=True, exist_ok=True)
+        root = (folder / "tree").resolve().as_posix()
+        for path, source in files.items():
+            (folder / "tree" / path).parent.mkdir(parents=True, exist_ok=True)
+            (folder / "tree" / path).write_text(source, encoding="utf-8")
+        for name, content in (("build.log", build), ("inspection.sarif", inspection), ("cleanup.diff", cleanup)):
+            (folder / name).unlink(missing_ok=True)
+            if content is not None:
+                content = content if isinstance(content, bytes) else content.replace("{root}", root).encode()
+                (folder / name).write_bytes(content)
 
-    def test_reads_a_warning_once_across_projects(self):
-        self.write("src/A.cs", "\n\n\nx = first.Length;\n")
-        log = "".join(f"{self.root}/src/A.cs(4,5,4,10): warning CS8602: Possible null. "
-                      f"[{self.root}/src/A.csproj::TargetFramework=net{version}]\n" for version in ("9.0", "8.0"))
-        self.assertEqual(parse_build(log, self.root), [finding()])
+    def recorded(self, side, name, files, **changes):
+        """Writes what `dotnet` and `jb` reported about one commit of the seeded pull request."""
+        results = {tool: file.read_text(encoding="utf-8") if file.exists() else None
+                   for tool, file in ((file.split(".")[0], ROOT / "tests" / "recorded" / name / file)
+                                      for file in ("build.log", "inspection.sarif", "cleanup.diff"))}
+        self.write(side, files, **results | changes)
 
-    def test_reads_the_same_warning_twice_on_one_line(self):
-        self.write("A.cs", "return Old(1) + Old(2);\n")
-        first, second = (f"{self.root}/A.cs(1,{column},1,{column + 3}): warning CS0618: Obsolete. [A.csproj]\n"
-                         for column in (8, 17))
-        base, head = parse_build(first, self.root), parse_build(first + second, self.root)
-        self.assertEqual(len(gate(base, head).new), 1)
-
-    def test_an_edit_elsewhere_on_the_line_keeps_the_flagged_text(self):
-        self.write("A.cs", "return total + first.Length; // Changed\n")
-        found = parse_build(f"{self.root}/A.cs(1,16,1,21): warning CS8602: Possible null. [A.csproj]\n", self.root)
-        self.assertTrue(gate([finding(path="A.cs")], found).passes)
-
-    def test_an_emoji_earlier_on_the_line_keeps_the_flagged_text(self):
-        """The tools count columns in UTF-16, where an emoji takes two."""
-        log = f"{self.root}/A.cs(1,{{}},1,{{}}): warning CS0219: Never used. [A.csproj]\n"
-        self.write("A.cs", 'var a = "\U0001F600"; int unused = 1;\n')
-        found = parse_build(log.format(19, 25), self.root)
-        self.assertEqual(found[0].flagged, "unused")
-
-    def test_a_version_bump_keeps_an_old_finding_old(self):
-        for text in ("NU1903: Package 'A.Json' {} has a known vulnerability, https://a.b/GHSA-1",
-                     ": Package A {} is old."):
-            base, bumped, other = (parse_build(f"A.csproj : warning {line} [A.sln]\n", self.root) for line in (
-                text.format("12.0.1"), text.format("13.0.0-beta.2"), text.format("12.0.1").replace("A", "B")))
-            self.assertTrue(gate(base, bumped).passes)
-            self.assertFalse(gate(base, other).passes)
-            self.assertIn("13.0.0-beta.2", bumped[0].message)
-
-    def test_a_version_bump_keeps_a_finding_in_a_package_old(self):
-        line = "/packages/a.json/{0}/build/A.Json.targets(4,5): warning : A.Json {0} is old. [A.csproj]\n"
-        base, bumped = (parse_build(line.format(version), self.root) for version in ("9.0.0", "9.0.1"))
-        self.assertTrue(gate(base, bumped).passes)
-        inside = [[finding(path=f"docs/{version}/A.cs")] for version in ("9.0.0", "9.0.1")]
-        self.assertFalse(gate(*inside).passes)
-
-    def test_a_number_that_is_not_a_package_version_makes_a_finding_new(self):
-        for origin, message, old, new in (
-                ("A.csproj", "Framework '{}' is out of support.", "net6.0", "net5.0"),
-                ("A.csproj", "Restored for '{}'.", "net8.0-windows7.0", "net8.0-android34.0"),
-                ("A.csproj", "Package '{}' has a known vulnerability.", "A.Shell.14.0", "A.Shell.15.0"),
-                ("A.cs(1,1,1,1)", "Host {} is fixed.", "10.0.0.1", "10.0.0.2")):
-            base, head = (parse_build(f"{origin} : warning X1: {message.format(value)} [A.sln]\n", self.root)
-                          for value in (old, new))
-            self.assertFalse(gate(base, head).passes, new)
-
-    def test_a_second_version_of_an_old_finding_is_the_new_one(self):
-        line = "A.csproj : warning NU1903: Package 'A.Json' {} has a known vulnerability [A.sln]\n"
-        base, head = (parse_build("".join(map(line.format, versions)), self.root)
-                      for versions in (["12.0.1"], ["9.0.1", "12.0.1"]))
-        verdict = gate(base, head)
-        self.assertEqual((verdict.new, verdict.old), (head[:1], head[1:]))
-
-    def test_reads_the_origins_msbuild_writes(self):
-        log = (f"{self.root}/A.csproj : warning NU1603: Newer found. [{self.root}/A.sln]\n"
-               "MSBUILD : error MSB1009: No project.\n"
-               f"CSC : warning CS8784: Generator failed. [{self.root}/A.csproj]\n"
-               f"{self.root}/A.targets(9,5): error : Too large. [{self.root}/A.csproj]\n")
-        found = parse_build(log, self.root)
-        self.assertEqual([(f.path, f.line, f.rule, f.level) for f in found], [
-            ("A.csproj", 0, "NU1603", "warning"), ("MSBUILD", 0, "MSB1009", "error"),
-            ("CSC", 0, "CS8784", "warning"), ("A.targets", 9, "", "error")])
-        self.assertEqual(found[0].flagged, "Newer found.")
-
-    def test_a_message_never_names_the_folder_of_its_side(self):
-        found = parse_build(f"CSC : warning X1: No file {self.root / 'a.txt'} [{self.root}/A.csproj]\n", self.root)
-        self.assertEqual(found[0].flagged, "No file a.txt")
-
-    def test_a_message_keeps_its_backslash(self):
-        found = parse_build("A.cs(1,1): error CS1056: Unexpected character '\\' [A.csproj]\n", self.root)
-        self.assertEqual(found[0].message, "Unexpected character '\\'")
-
-    def test_a_message_keeps_its_brackets_and_a_second_line_adds_nothing(self):
-        found = parse_build("A.cs(1,1): warning X1: Use [Flag] here [A.csproj]\n  more text\n", self.root)
-        self.assertEqual([f.message for f in found], ["Use [Flag] here"])
-
-    def test_an_unknown_build_log_raises(self):
-        with self.assertRaises(ValueError):
-            parse_build("something else\n", self.root)
-
-    def sarif(self, uri, region, **run):
-        return json.dumps({"runs": [{"results": [
-            {"ruleId": "R", "level": level, "message": {"text": level}, "locations": [
-                {"physicalLocation": {"artifactLocation": {"uri": uri}, "region": region}}]}
-            for level in ("error", "warning", "note")], **run}]})
-
-    def test_reads_inspection_results(self):
-        self.write("src/A B.cs", "\nint first =\n    2;\n")
-        found = parse_inspection(self.sarif(
-            "src/A%20B.cs", {"startLine": 2, "startColumn": 5, "endLine": 3, "endColumn": 7}), self.root)
-        self.assertEqual([f.level for f in found], ["error", "warning", "suggestion"])
-        self.assertEqual(found[0], Finding(INSPECTION, "src/A B.cs", 2, "R", "error", "error", "first ="))
-
-    def test_a_finding_about_the_whole_solution_pairs_by_its_message(self):
-        report = json.dumps({"runs": [{"results": [{"ruleId": "R", "level": "warning", "message": {"text": "T"}}]}]})
-        self.assertEqual(parse_inspection(report, self.root), [Finding(INSPECTION, "", 0, "R", "T", "warning", "T")])
-
-    def test_an_inspection_that_reports_its_own_failure_raises(self):
-        for report in ('{"runs": []}', self.sarif("A.cs", {}, invocations=[{"executionSuccessful": False}])):
-            with self.assertRaises(ValueError):
-                parse_inspection(report, self.root)
-
-    def test_drops_only_the_inspection_findings_the_compiler_reports(self):
-        repeat = finding(rule="CSharpWarnings::CS8602", tool=INSPECTION)
-        others = [finding(rule="CSharpWarnings::CS8602", tool=INSPECTION, line=5), finding(rule="R", tool=INSPECTION)]
-        self.assertEqual(without_repeats([finding(), repeat, *others]), [finding(), *others])
+    def report(self):
+        (self.pull.out.parent / "summary.md").unlink(missing_ok=True)
+        code, self.log = self.pull.run(REPORT)
+        # A pull request from a fork has its report only on the run's page.
+        self.assertEqual((self.pull.out.parent / "summary.md").read_text(encoding="utf-8"), self.pull.comment, self.log)
+        return code
 
 
-class CleanupTests(unittest.TestCase):
-    def test_each_file_is_one_finding_at_the_first_change(self):
-        parts = [f"diff --git a/{name} b/{name}\nindex 1..2 100644\n--- a/{name}{end}\n+++ b/{name}{end}\n"
-                 for name, end in (("src/A.cs", ""), ("B C.cs", "\t"))]
-        parts[0] += "@@ -3,3 +3,3 @@ class A\n {\n \n-int  a;\n+int a;\n@@ -20 +20 @@\n-int  b;\n+int b;\n"
-        parts[1] += "@@ -1 +1 @@\n-a ;\n+a;\n\\ No newline at end of file\n"
-        found = parse_cleanup("".join(parts), Path())
-        self.assertEqual([(f.path, f.line, f.level, f.diff) for f in found],
-                         [("src/A.cs", 5, "warning", parts[0]), ("B C.cs", 1, "warning", parts[1])])
+class CommentTests(ReportTests):
+    def check(self, comment, code):
+        self.assertEqual((self.report(), self.pull.comment), (code, expected(comment)), self.log)
 
-    def test_code_that_looks_like_a_diff_is_content(self):
-        found = parse_cleanup("diff --git a/A.cs b/A.cs\n--- a/A.cs\n+++ b/A.cs\n@@ -1,2 +1,2 @@\n"
-                              "--- a/B.cs  x\rdiff --git a/B.cs b/B.cs\n+++ b/B.cs\n@@ -9 +9 @@\n", Path())
-        self.assertEqual([(f.path, f.line) for f in found], [("A.cs", 1)])
+    def test_nothing_new(self):
+        self.recorded("base", "base", BASE)
+        self.recorded("head", "clean", CLEAN)
+        self.check("passes", 0)
 
-    def test_a_tidy_solution_has_no_findings(self):
-        self.assertEqual(parse_cleanup("", Path()), [])
+    def test_every_kind_of_fault(self):
+        self.recorded("base", "base", BASE)
+        self.recorded("head", "faulty", FAULTY)
+        (self.pull.out / "changes.diff").write_text(
+            "diff --git a/src/App/Faults.cs b/src/App/Faults.cs\n--- a/src/App/Faults.cs\n+++ b/src/App/Faults.cs\n"
+            "@@ -12,0 +14 @@\n+#pragma warning disable CS8602\n", newline="\n")
+        (self.pull.out / "checks").write_text(".github/workflows/code_quality.yml\0")
+        (self.pull.out / "head" / "outside").write_text("src/Outside/Outside.csproj\n")
+        self.check("fails", 1)
+
+    def test_old_faults_fixed(self):
+        self.recorded("base", "faulty", FAULTY)
+        self.recorded("head", "clean", CLEAN)
+        self.check("fixed", 0)
+
+    def test_a_build_that_fails(self):
+        self.recorded("base", "base", BASE)
+        self.recorded("head", "broken", {**BASE, "src/App/Broken.cs": BROKEN})
+        self.check("broken", 1)
+
+    def test_a_repair_of_a_base_branch_that_does_not_compile(self):
+        self.recorded("base", "broken", {**BASE, "src/App/Broken.cs": BROKEN})
+        self.recorded("head", "base", BASE)
+        self.check("repair", 0)
+        self.assertNotIn("::error::", self.log)
+
+    def test_a_base_branch_whose_build_does_not_finish(self):
+        self.recorded("head", "clean", CLEAN)
+        for log in NO_RESULT:
+            with self.subTest(log):
+                self.write("base", BASE, log, None, None)
+                self.check("no_base_result", 1)
+
+    def test_a_tool_that_does_not_finish(self):
+        self.recorded("base", "base", BASE)
+        self.recorded("head", "faulty", FAULTY, inspection=None)
+        self.check("unfinished", 1)
+
+    def test_the_longest_comment_fits_the_limit_on_github(self):
+        line = "src/New.cs({0},1,{0},2): warning " + "X" * 40 + ": {0}" + "$" * 900 + "\n"
+        build = "".join(map(line.format, range(1, 31)))
+        results = [{"ruleId": "R" * 40, "level": level, "message": {"text": f"{number}" + "$" * 900}}
+                   for number in range(30) for level in ("warning", "note")]
+        diff = "".join(f"diff --git a/{0} b/{0}\n--- a/{0}\n+++ b/{0}\n@@ -1 +1 @@\n-a\n+b\n".format("$" * 90 + str(n))
+                       for n in range(30))
+        self.write("base", {}, build.replace("New", "Old"))
+        self.write("head", {}, build.replace("New", "Old") + build, json.dumps({"runs": [{"results": results}]}), diff)
+        (self.pull.out / "changes.diff").write_text("diff --git a/A.cs b/A.cs\n+++ b/A.cs\n@@ -0,0 +1 @@\n" + "".join(
+            f"+#pragma warning disable {'$' * 900}{number} {reason}\n"
+            for number in range(30) for reason in ("", "// A reason in words " + "$" * 900)), newline="\n")
+        for name, separator in (("head/outside", "\n"), ("checks", "\0")):
+            (self.pull.out / name).write_text("".join("$" * 200 + f"{number}{separator}" for number in range(30)))
+        self.assertEqual(self.report(), 1)
+        self.assertIn("20 more in the job log", self.pull.comment)
+        self.assertLess(len(self.pull.comment), 65_536)
+
+    def test_tool_text_stays_text(self):
+        """A code snippet could otherwise mention a stranger or break the layout."""
+        self.write("base", {})
+        self.write("head", {}, "x` @someone $a$.cs(1,1): warning X1: List<int> by @someone in #12\n")
+        self.assertEqual(self.report(), 1)
+        self.assertIn("List&lt;int&gt; by @<!-- -->someone in #<!-- -->12", self.pull.comment)
+        self.assertIn(r"[<code>x\` @<!-- -->someone <span>$</span>a<span>$</span>.cs:1</code>](", self.pull.comment)
+
+
+# A fault in the source of a gate case: the tool, the level, the rule, and then the code that the tool points at.
+FAULT = re.compile(r"\{(compiler|inspection|both) (error|warning|suggestion) (\w+): (.*?)\}")
+SAME = "class A { void B() { C({compiler warning X1: d}); } }\n"
+WHOLE = "class A { }\n"
+
+
+class GateTests(ReportTests):
+    def write_faults(self, side, files):
+        """Writes the results that the tools give for the marked faults."""
+        build, results = "", []
+        for path, source in files.items():
+            for number, line in enumerate(source.split("\n"), 1):
+                while fault := FAULT.search(line):
+                    tool, level, rule, code = fault.groups()
+                    # The tools count columns in UTF-16.
+                    start = len(line[:fault.start()].encode("utf-16-le")) // 2 + 1
+                    line = line[:fault.start()] + code + line[fault.end():]
+                    end = start + len(code)
+                    if tool != "inspection":
+                        # A build repeats a warning for each target framework.
+                        build += "".join(f"{{root}}/{path}({number},{start},{number},{end}): {level} {rule}: A fault. "
+                                         f"[{{root}}/A.csproj::TargetFramework=net{net}.0]\n" for net in (9, 10))
+                    if tool != "compiler":
+                        results.append({
+                            "ruleId": f"CSharpWarnings::{rule}" if tool == "both" else rule,
+                            "level": "note" if level == "suggestion" else level, "message": {"text": "A fault"},
+                            "locations": [{"physicalLocation": {
+                                "artifactLocation": {"uri": path.replace(" ", "%20")},
+                                "region": {"startLine": number, "startColumn": start, "endLine": number,
+                                           "endColumn": end}}}]})
+        self.write(side, {path: FAULT.sub(r"\4", source) for path, source in files.items()}, build,
+                   json.dumps({"runs": [{"results": results}]}))
+
+    def test_what_a_change_to_the_code_does(self):
+        old, second = SAME, SAME.replace(" B", " E")
+        inspection = SAME.replace("compiler", "inspection")
+        error = inspection.replace("warning", "error")
+        for name, before, after, title, listed in (
+                ("a new compiler warning", {"A.cs": WHOLE}, {"A.cs": old}, "fails: 1 to fix", ["A.cs:1"]),
+                ("a new inspection warning", {"A.cs": WHOLE}, {"A.cs": inspection}, "fails: 1 to fix", ["A.cs:1"]),
+                ("a new inspection error", {"A.cs": WHOLE}, {"A.cs": error}, "fails: 1 to fix", ["A.cs:1"]),
+                ("a new suggestion", {"A.cs": WHOLE}, {"A.cs": inspection.replace("warning", "suggestion")},
+                 "passes: nothing to fix", []),
+                ("the same faults on both sides", {"A.cs": old + error}, {"A.cs": old + error},
+                 "passes: nothing new to fix", []),
+                ("a fix", {"A.cs": old + inspection}, {"A.cs": old}, "passes: 1 fixed", []),
+                ("a fix and a new fault of the same rule", {"A.cs": old}, {"A.cs": old.replace(": d}", ": e}")},
+                 "fails: 1 to fix", ["A.cs:1"]),
+                ("a fix and a new fault of another rule", {"A.cs": old}, {"A.cs": old.replace("X1", "X2")},
+                 "fails: 1 to fix", ["A.cs:1"]),
+                ("a fix and a new fault in another file", {"A.cs": old, "B.cs": WHOLE}, {"A.cs": WHOLE, "B.cs": old},
+                 "fails: 1 to fix", ["B.cs:1"]),
+                ("a second copy of an old fault", {"A.cs": old}, {"A.cs": old + second}, "fails: 1 to fix", ["A.cs:2"]),
+                ("a second copy on the same line", {"A.cs": old},
+                 {"A.cs": old.replace("C({", "C({compiler warning X1: d}, {")}, "fails: 1 to fix", ["A.cs:1"]),
+                ("an old fault on another line", {"A.cs": old}, {"A.cs": "\n\n\n" + old},
+                 "passes: nothing new to fix", []),
+                ("an edit elsewhere on the line of an old fault", {"A.cs": old},
+                 {"A.cs": old.replace("C(", 'Changed("\U0001F600", ')}, "passes: nothing new to fix", []),
+                ("a warning that becomes an error", {"A.cs": inspection}, {"A.cs": error},
+                 "fails: 1 to fix", ["A.cs:1"]),
+                ("a fault that both tools report", {"A B.cs": WHOLE},
+                 {"A B.cs": SAME.replace("compiler", "both") + inspection}, "fails: 2 to fix",
+                 ["A B.cs:1", "A B.cs:2"]),
+                ("a build that fails on both sides", {"A.cs": old.replace("warning", "error")},
+                 {"A.cs": old.replace("warning", "error")}, "fails: the build is broken", ["A.cs:1"])):
+            with self.subTest(name):
+                self.write_faults("base", before)
+                self.write_faults("head", after)
+                code = self.report()
+                comment = self.pull.comment
+                results = comment.split("### Details")[0]
+                self.assertEqual(comment.split("\n")[0][5:], f"Code quality {title}")
+                self.assertEqual(code, int("fails" in title))
+                self.assertEqual(re.findall(r"^  - \[<code>(.*?)</code>", results, re.MULTILINE), listed)
+
+    def test_a_swap_says_that_the_fix_does_not_count(self):
+        self.write_faults("base", {"A.cs": SAME})
+        self.write_faults("head", {"A.cs": SAME.replace("X1", "X2")})
+        self.assertEqual(self.report(), 1)
+        self.assertIn("adds 1 finding and clears 1. A cleared finding doesn't make up for a new one.",
+                      self.pull.comment)
+
+    def test_a_package_update_never_blocks_for_an_old_fault(self):
+        known = "{root}/A.csproj : warning NU1903: Package 'A.Json' %s has a known vulnerability [{root}/A.sln]\n"
+        old = "{root}/A.csproj : warning : : Package A %s is old. [{root}/A.sln]\n"
+        inside = "/packages/a.json/%s/build/A.Json.targets(4,5): warning : A.Json %s is old. [{root}/A.csproj]\n"
+        framework = "{root}/A.csproj : warning X1: Framework '%s' is out of support. [{root}/A.sln]\n"
+        name = "{root}/A.csproj : warning X1: Package '%s' has a known vulnerability. [{root}/A.sln]\n"
+        for title, before, after, code in (
+                ("a new version", known % "12.0.1", known % "13.0.0-beta.2", 0),
+                ("a new version in a warning with no rule", old % "1.0.0", old % "1.0.1", 0),
+                ("a new version in the path of a package", inside % ("9.0.0", "9.0.0"),
+                 inside % ("9.0.1", "9.0.1"), 0),
+                ("another package", known % "12.0.1", known.replace("A.Json", "B.Json") % "12.0.1", 1),
+                ("a second version", known % "12.0.1", known % "9.0.1" + known % "12.0.1", 1),
+                ("another framework", framework % "net6.0", framework % "net5.0", 1),
+                ("a package with a number in its name", name % "A.Shell.14.0", name % "A.Shell.15.0", 1)):
+            with self.subTest(title):
+                self.write("base", {}, before)
+                self.write("head", {}, after)
+                self.assertEqual(self.report(), code)
+        # The comment names the version that the pull request added, and not the old one.
+        self.write("base", {}, known % "12.0.1")
+        self.write("head", {}, known % "9.0.1" + known % "12.0.1")
+        self.report()
+        self.assertRegex(self.pull.comment, r"\*\*1 new compiler warning\*\*\n.* Package 'A\.Json' 9\.0\.1 has")
+
+    def test_every_missing_or_unreadable_result_fails(self):
+        failed = '{"runs": [{"results": [], "invocations": [{"executionSuccessful": false}]}]}'
+        for side in ("base", "head"):
+            for result in ({"build": None}, {"inspection": None}, {"cleanup": None}, {"build": "Not a build log.\n"},
+                           {"inspection": "{"}, {"inspection": '{"runs": []}'}, {"inspection": failed},
+                           *({"build": log} for log in NO_RESULT)):
+                with self.subTest(side=side, result=result):
+                    self.write("base", {})
+                    self.write("head", {})
+                    self.write(side, {}, **result)
+                    self.assertEqual(self.report(), 1)
+                    self.assertIn("Run the job again", self.pull.comment)
+
+    def test_a_mistake_on_the_base_branch_lets_its_repair_through(self):
+        self.write("head", {})
+        for error in ("{root}/A.csproj : error NU1101: Unable to find package A. [{root}/A.sln]\n",
+                      "/sdk/Sdk.targets(1,5): error NETSDK1045: The current .NET SDK doesn't support .NET 99.0.\n",
+                      "CSC : error CS5001: Program does not contain a static 'Main' method [{root}/A.csproj]\n",
+                      "{root}/A.csproj(9,1): error MSB4025: The project file could not be loaded.\n",
+                      "{root}/A.cs(1,1,1,2): error GD0001: Missing partial modifier. [{root}/A.csproj]\n"):
+            with self.subTest(error):
+                self.write("base", {}, error, None, None)
+                self.assertEqual(self.report(), 0)
+
+    def test_the_comment_quotes_each_line_that_msbuild_writes(self):
+        self.write("base", {})
+        self.write("head", {}, (
+            "{root}/A.csproj : warning NU1603: Newer found. [{root}/A.sln]\n"
+            f"CSC : warning CS8784: No file {(self.pull.out / 'head' / 'tree').resolve() / 'a.txt'} [A.csproj]\n"
+            "{root}/A.targets(9,5): warning : Use [Flag] here. [{root}/A.csproj]\n  A second line.\n"
+            "{root}/A.cs(1,1): warning CS1056: Unexpected character '\\' [A.csproj]\n"), cleanup=(
+            # Code can look like a diff, and doesn't have to be UTF-8.
+            b"diff --git a/B C.cs b/B C.cs\n--- a/B C.cs\t\n+++ b/B C.cs\t\n@@ -3,2 +3,2 @@ class A\n \xa9\n"
+            b"--- a/D.cs  x\rdiff --git a/D.cs b/D.cs\n+++ b/D.cs\n"))
+        self.assertEqual(self.report(), 1)
+        found = re.findall(r"^  - \[?<code>(.*?)</code>(?:]\(.*?\))? (.*)", self.pull.comment, re.MULTILINE)
+        self.assertEqual(found, [
+            ("A.csproj", "Newer found. <code>NU1603</code>"), ("CSC", "No file a.txt <code>CS8784</code>"),
+            ("A.targets:9", r"Use \[Flag\] here."), ("A.cs:1", r"Unexpected character '\\' <code>CS1056</code>"),
+            ("B C.cs:4", "Untidy file. Cleanup changes this line first.")])
 
 
 class PullRequestTests(unittest.TestCase):
-    """Runs the action's script and module on two commits. The stand-in for `dotnet` cleans up double spaces, and its
-    build fails on a file named `Broken.cs`.
+    """Runs the action's steps on a pull request. The stand-in for `dotnet` cleans up double spaces, its build fails on
+    a file named `Broken.cs`, and its solution file lists the projects.
     """
 
     DOTNET = """#!/usr/bin/env bash
+if [ "$1" = --version ]; then [ ! -f global.json ]; exit; fi
+if [ "$1" = sln ]; then cat "$2"; exit; fi
 for argument; do case $argument in
   -flp:LogFile=*)
     log=${argument#*=}
     if [ -f Broken.cs ]; then echo 'Broken.cs(1,1,1,2): error CS1: Broken. [A.csproj]' > "${log%;*}"; exit 1; fi
     : > "${log%;*}" ;;
   --output=*) echo '{"runs": [{"results": []}]}' > "${argument#*=}" ;;
-  cleanupcode) sed -i 's/  */ /g' *.cs ;;
+  cleanupcode) if ls *.cs > /dev/null 2>&1; then sed -i 's/  */ /g' *.cs; fi ;;
 esac; done
 """
     TIDY = "".join(f"int item{number} = {number};\n" for number in range(9))
     UNTIDY = TIDY.replace("item4 =", "item4  =")
     NEW_MESS = UNTIDY.replace("item7 =", "item7  =")
 
+    def open(self, base, head):
+        """Opens a pull request that turns one set of files into another."""
+        folder = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        (folder / "bin").mkdir()
+        (folder / "bin" / "dotnet").write_text(self.DOTNET, newline="\n")
+        (folder / "bin" / "dotnet").chmod(0o755)
+        pull = PullRequest(folder, "A.sln", folder / "bin")
+        pull.merge(*({path: source for path, source in {"A.sln": "", **files}.items() if source is not None}
+                     for files in (base, head)))
+        return pull
+
     def check(self, base, head):
-        """Gives the exit code, the log, and the comment for a pull request that turns one set of files into another."""
-        temp = Path(self.enterContext(tempfile.TemporaryDirectory()))
-        repository, self.out = temp / "repository", temp / "code-quality"
-        for folder in (repository, self.out, temp / "bin"):
-            folder.mkdir()
-        (temp / "bin" / "dotnet").write_text(self.DOTNET, newline="\n")
-        (temp / "bin" / "dotnet").chmod(0o755)
-        env = {**os.environ, "RUNNER_TEMP": temp.as_posix(), "SOLUTION": "A.sln",
-               "PATH": f"{temp / 'bin'}{os.pathsep}{os.environ['PATH']}"}
+        """Gives the exit code, the log, and the comment."""
+        pull = self.open(base, head)
+        return *pull.run(SCOPE, INSPECT_HEAD, INSPECT_BASE, REPORT), pull.comment
 
-        def git(*command):
-            options = "-c", "user.name=a", "-c", "user.email=a", "-c", "core.autocrlf=false"
-            return subprocess.run(["git", *options, *command], cwd=repository, check=True, capture_output=True).stdout
-
-        git("init", "-q")
-        for side, files in (("base", base), ("head", head)):
-            git("rm", "-rq", "--ignore-unmatch", ".")
-            for path, source in {"A.sln": "", **files}.items():
-                if source is not None:
-                    (repository / path).parent.mkdir(exist_ok=True)
-                    (repository / path).write_bytes(source.encode())
-            git("add", "--all")
-            git("commit", "-qm", side, "--allow-empty")
-            git("tag", side)
-        for side in ("head", "base"):
-            subprocess.run([shutil.which("bash"), str(ROOT / "actions/code-quality/inspect.sh"), side, side],
-                           cwd=repository, env=env, capture_output=True)
-        renames = "diff", "--name-status", "--find-renames", "--diff-filter=R", "-z"
-        (self.out / "renames").write_bytes(git(*renames, "base", "head"))
-        return run_module(temp)
-
-    def test_the_gate_for_cleanup(self):
+    def test_only_a_file_that_becomes_untidy_is_new(self):
         tidy, untidy, new_mess = self.TIDY, self.UNTIDY, self.NEW_MESS
+        renamed = {name: source.replace("item", "thing") for name, source in (("old", untidy), ("new", new_mess))}
+        # Git ignores the shared rule files here. The pull request hides its code from a diff, and adds its own tools.
         ignored = {".gitignore": "*.DotSettings\n.editorconfig\n.config/\n"}
-        for name, base, head, code in (
-                ("a tidy file becomes untidy", {"A.cs": tidy}, {"A.cs": untidy}, 1),
-                ("a new file is untidy", {"A.cs": untidy}, {"A.cs": untidy, "B.cs": untidy}, 1),
-                ("one file is tidied and another becomes untidy",
-                 {"A.cs": untidy, "B.cs": tidy}, {"A.cs": tidy, "B.cs": untidy}, 1),
-                ("an attribute hides the file from a diff",
-                 {"A.cs": tidy}, {"A.cs": untidy, ".gitattributes": "*.cs -diff\n"}, 1),
-                ("an untidy file gets new mess", {"A.cs": untidy}, {"A.cs": new_mess}, 0),
-                ("an untidy file loses the line with the mess",
-                 {"A.cs": new_mess}, {"A.cs": new_mess.replace("int item4  = 4;\n", "")}, 0),
-                ("an untidy file gets a new name and new mess", {"Old Name.cs": untidy}, {"New Name.cs": new_mess}, 0),
-                ("an untidy file is tidied", {"A.cs": untidy}, {"A.cs": tidy}, 0),
-                ("Git ignores the rule files", {"A.cs": tidy, **ignored}, {"A.cs": tidy * 2, **ignored}, 0),
-                ("the repository gets its own tools",
-                 {"A.cs": tidy}, {"A.cs": tidy, ".config/dotnet-tools.json": "{}"}, 0),
-                ("the solution gets a new name and a file becomes untidy",
-                 {"A.sln": None, "Old.sln": "", "A.cs": tidy}, {"A.cs": untidy}, 1)):
-            with self.subTest(name):
-                self.assertEqual(self.check(base, head)[0], code)
+        code, log, comment = self.check(
+            {**ignored, "Mess.cs": tidy, "Tidied.cs": untidy, "NewMess.cs": untidy, "LessMess.cs": new_mess,
+             "Same.cs": tidy, "Old Name.cs": renamed["old"]},
+            {**ignored, ".gitattributes": "*.cs -diff\n", ".config/dotnet-tools.json": "{}",
+             "Mess.cs": new_mess, "Tidied.cs": tidy, "NewMess.cs": new_mess, "Added.cs": untidy,
+             "LessMess.cs": new_mess.replace("int item4  = 4;\n", ""), "Same.cs": tidy, "New Name.cs": renamed["new"]})
+        self.assertEqual(code, 1)
+        new = re.findall(r"^new warning: (.+?): Untidy file", log, re.MULTILINE)
+        self.assertEqual(new, ["Added.cs:5", "Mess.cs:5"])
+        self.assertIn("**2 newly untidy files**", comment)
+        self.assertIn("-int item7  = 7;\n+int item7 = 7;\n", log)
 
-    def test_a_pull_request_that_repairs_the_base_lists_its_findings(self):
-        code, log, comment = self.check({"A.cs": self.UNTIDY, "Broken.cs": ""}, {"A.cs": self.UNTIDY})
-        self.assertEqual(code, 0)
-        self.assertIn("**1 untidy file**", comment)
-        self.assertIn("A.cs:5", comment)
-        self.assertIn("uncompared warning: A.cs:5:", log)
+    def test_a_new_name_for_the_solution_hides_nothing(self):
+        code, _, comment = self.check({"A.sln": None, "Old.sln": "", "A.cs": self.TIDY, "B.cs": self.UNTIDY},
+                                      {"A.cs": self.UNTIDY, "B.cs": self.UNTIDY})
+        self.assertEqual(code, 1)
+        self.assertIn("**1 newly untidy file**", comment)
+
+    def test_a_base_branch_that_cannot_build_lets_a_repair_through(self):
+        for broken in ("Broken.cs", "global.json"):
+            with self.subTest(broken):
+                code, log, comment = self.check({"A.cs": self.UNTIDY, broken: "{}"}, {"A.cs": self.UNTIDY})
+                self.assertEqual(code, 0)
+                self.assertIn("**1 untidy file**", comment)
+                self.assertIn("uncompared warning: A.cs:5:", log)
+
+    def test_a_pull_request_that_rules_out_the_sdk_fails(self):
+        code, _, comment = self.check({"A.cs": self.TIDY}, {"A.cs": self.TIDY, "global.json": "{}"})
+        self.assertEqual(code, 1)
+        self.assertIn("No installed .NET SDK meets the version in global.json.", comment)
 
     def test_every_finding_is_new_when_the_base_has_no_solution(self):
         code, _, comment = self.check({"A.sln": None, "README.md": ""}, {"A.cs": self.UNTIDY})
@@ -345,252 +385,95 @@ esac; done
         self.assertEqual(code, 0)
         self.assertIn("**1 untidy file**", comment)
 
-    def test_cleanup_leaves_the_source_for_the_report(self):
-        self.check({}, {"A.cs": self.UNTIDY})
-        self.assertEqual((self.out / "head" / "tree" / "A.cs").read_bytes().decode(), self.UNTIDY)
+    def test_a_project_outside_the_solution_fails(self):
+        inside = {"A.sln": "Project(s)\r\n----------\r\nsrc\\A B\\A.csproj\r\n", "src/A B/A.csproj": ""}
+        self.assertEqual(self.check({}, inside)[0], 0)
+        code, _, comment = self.check(inside, {**inside, "tests/T.csproj": ""})
+        self.assertEqual(code, 1)
+        self.assertIn("**1 project outside the solution**\n  - [<code>T.csproj</code>]", comment)
 
-    def test_the_log_shows_the_changes_to_each_newly_untidy_file(self):
-        _, log, _ = self.check({"A.cs": self.UNTIDY, "B.cs": self.TIDY}, {"A.cs": self.UNTIDY, "B.cs": self.NEW_MESS})
-        for number in (4, 7):
-            self.assertEqual(log.count(f"-int item{number}  = {number};\n+int item{number} = {number};\n"), 1)
+    def test_only_a_change_that_the_check_covers_runs_the_tools(self):
+        for path, run in (("README.md", "false"), ("src/A.CS", "true"), (".github/workflows/a.yml", "true")):
+            with self.subTest(path):
+                pull = self.open({path: ""}, {path: "Words.\n"})
+                pull.run(SCOPE)
+                self.assertEqual(pull.output.read_text(), f"run={run}\n")
+
+    def test_the_comment_names_a_changed_workflow_or_pin(self):
+        changed = {".github/workflows/tests.yml": "on: push\n", ".github/actions/code-quality/action.yml": "a: b\n"}
+        code, _, comment = self.check({"A.cs": ""}, {"A.cs": "", **changed})
+        self.assertEqual(code, 0)
+        self.assertIn("### Read these before you merge", comment)
+        for path in changed:
+            self.assertIn(path.replace("_", r"\_"), comment)
+
+    def test_a_new_suppression_needs_a_reason(self):
+        pragma, reason = "#pragma warning disable CS8602", "// The caller checks the name."
+        package = '<PackageReference Include="A" Version="%s" NoWarn="NU1701" />\n'
+        attribute = '[SuppressMessage("Usage", "CA1801:Review unused parameters", Justification = "%s", ' \
+                    'Scope = "member", Target = "~M:App.Faults.Length(System.String)~System.Int32")]'
+        # Cleanup writes a long attribute this way.
+        wrapped = attribute.replace("(", "(\n    ", 1).replace(", ", ",\n    ").replace(")]", "\n)]")
+        described = "The game's own code calls this method (by name)."
+        with_reason, without_reason = "with a reason", "without a reason"
+        cases = {
+            "Pragma.cs": ("", pragma, without_reason),
+            "Nullable.cs": ("", "#nullable disable", without_reason),
+            "ReSharper.cs": ("", "// ReSharper disable All", without_reason),
+            "Generated.cs": ("", "// <auto-generated/>", without_reason),
+            "Attribute.cs": ("", attribute % "<Pending>", without_reason),
+            "Empty.cs": ("", attribute % "", without_reason),
+            "Wrapped.cs": ("", f"{wrapped % '<Pending>'}\nint a; // The next line says something else.",
+                           without_reason),
+            "Short.cs": ("", f"{pragma} // TODO", without_reason),
+            "Documented.cs": ("", f"/// <summary>Reads the length of the name.</summary>\n{pragma}", without_reason),
+            "Second.cs": (f"{pragma}\nint a;\n", f"{pragma}\nint a;\n{pragma}\n", without_reason),
+            "Project.csproj": ("", "<NoWarn>CS8602</NoWarn>", without_reason),
+            "Switch.props": ("", "<Nullable>disable</Nullable>", without_reason),
+            "Annotated.props": ("", "<Nullable>annotations</Nullable>", without_reason),
+            "Directory.Build.rsp": ("", "-p:RunAnalyzers=false", without_reason),
+            "MSBuild.rsp": ("", "-warnAsMessage:CS8602", without_reason),
+            "Compiler.rsp": ("", "/nowarn:CS8602", without_reason),
+            "Project.csproj.user": ("", "<NoWarn>CS8602</NoWarn>", without_reason),
+            "Wide.cs": ("", f"{pragma}\n".encode("utf-16"), without_reason),
+            "SameLine.cs": ("", f"{pragma} {reason}", with_reason),
+            "LineAbove.cs": ("", f"{reason}\n{pragma}", with_reason),
+            "Dash.cs": ("", "// ReSharper disable once UnusedMember.Local — called by the game itself.", with_reason),
+            "LinesAbove.cs": ("", f"// The caller has already checked that the name is\n// not null.\n{pragma}",
+                              with_reason),
+            "OldComment.cs": (f"int a;\n{reason}\n//\n// Always.\nint b;",
+                              f"int a;\n{reason}\n//\n// Always.\n{pragma}\nint b;", with_reason),
+            "Justified.cs": ("", attribute % described, with_reason),
+            "WrappedReason.cs": ("", wrapped % described, with_reason),
+            "Explained.csproj": ("", "<NoWarn>CS1591</NoWarn> <!-- Nothing outside reads the docs. -->", with_reason),
+            "List.props": ("", "<!--\n  Nothing outside reads the docs.\n-->\n<NoWarn>\n  CS1591\n</NoWarn>",
+                           with_reason),
+            "Cleaned.cs": (attribute % "", wrapped % "", None),
+            "Moved.cs": (f"{pragma}\nint a;\n", f"int b;\nint a;\n\t{pragma}\n", None),
+            "Update.csproj": (package % "1.0.0", package % "1.0.1", None),
+            "Enabled.props": ("", "<Nullable>enable</Nullable>", None),
+            "Notes.md": ("", pragma, None)}
+        projects = {"A.sln": "".join(f"{path}\n" for path in cases if path.endswith(".csproj"))}
+        code, log, comment = self.check(
+            {**projects, **{path: base for path, (base, _, _) in cases.items()}, "Old.cs": f"{self.TIDY}{pragma}\n"},
+            {**projects, **{path: head for path, (_, head, _) in cases.items()}, "New.cs": f"{self.TIDY}{pragma}\n"})
+        self.assertEqual(code, 1)
+        found = {path: state for state, path in re.findall(
+            r"^new suppression (with(?:out)? a reason): (.+?):\d", log, re.MULTILINE)}
+        self.assertEqual(found, {path: state for path, (_, _, state) in cases.items() if state})
+        self.assertIn("**18 new suppressions without a reason**", comment)
+
+        code, _, comment = self.check({"A.cs": ""}, {"A.cs": f"{pragma} {reason}\n"})
+        self.assertEqual(code, 0)
+        self.assertIn("**1 new suppression with a reason**\n  - [<code>A.cs:1</code>]", comment)
+        self.assertIn("The caller checks the name.", comment)
 
 
 class RulesTests(unittest.TestCase):
     def test_no_compiler_rule_is_an_error(self):
         """A rule at `error` stops the build. An update that raised one would block every repository that breaks it."""
-        rules = (ROOT / "actions/code-quality/rules/.editorconfig").read_text(encoding="utf-8")
+        rules = (ACTION / "rules" / ".editorconfig").read_text(encoding="utf-8")
         self.assertEqual(re.findall(r"^[^#\n]*[=:]\s*error\b.*", rules, re.MULTILINE | re.IGNORECASE), [])
-
-
-class MarkdownTests(unittest.TestCase):
-    def test_a_clean_run_passes(self):
-        body = markdown(gate([], []), CONTEXT)
-        self.assertIn("## ✅ Code quality passes: nothing to fix", body)
-        self.assertIn("warnings-0-6e7781", body)
-        self.assertNotIn("CAUTION", body)
-
-    def test_a_clean_run_praises_what_it_fixed(self):
-        body = markdown(gate([finding(), finding("second")], [finding()]), CONTEXT)
-        self.assertIn("passes: 1 fixed", body)
-        self.assertIn("clears 1 finding.", body)
-        self.assertIn("warnings-1%20%E2%88%921-1a7f37", body)
-
-    def test_a_swap_shows_both_sides(self):
-        body = markdown(gate([finding()], [finding("second")]), CONTEXT)
-        self.assertIn("fails: 1 to fix", body)
-        self.assertIn("adds 1 finding and clears 1. A cleared finding doesn't make up for a new one. Fix every item "
-                      "marked ❌ to merge.", body)
-        self.assertIn("warnings-1-cf222e", body)
-
-    def test_links_each_new_finding(self):
-        body = markdown(gate([], [finding()]), CONTEXT)
-        self.assertIn("**1 new compiler warning**", body)
-        self.assertIn("[<code>A.cs:4</code>](https://github.com/o/r/blob/abc/src/A.cs#L4) Possible null. "
-                      "<code>CS8602</code>", body)
-        self.assertIn("warnings-1%20%2B1-cf222e", body)
-
-    def test_counts_errors_and_warnings_apart(self):
-        body = markdown(gate([], [finding(tool=INSPECTION, level="error"), finding(tool=INSPECTION)]), CONTEXT)
-        self.assertIn("**1 new inspection error and 1 new inspection warning**", body)
-
-    def test_an_untidy_file_shows_the_command(self):
-        body = markdown(gate([], [finding(tool=CLEANUP)]), CONTEXT)
-        self.assertIn("**1 newly untidy file**", body)
-        self.assertIn("Commit only the files listed above. The job log lists every file and shows each change.", body)
-        self.assertIn("jb cleanupcode A.sln", body)
-
-    def test_lists_old_findings_without_blocking(self):
-        body = markdown(gate([finding()], [finding()]), CONTEXT)
-        self.assertIn("passes: nothing new to fix", body)
-        self.assertIn("<summary>1 finding from before this pull request</summary>", body)
-        self.assertIn("A.cs:4", body)
-
-    def test_lists_new_suggestions_without_blocking(self):
-        body = markdown(gate([], [finding(level="suggestion")]), CONTEXT)
-        self.assertIn("✅", body)
-        self.assertIn("<summary>1 new suggestion</summary>", body)
-
-    def test_a_broken_build_lists_only_errors(self):
-        head = Side([finding(), finding(rule="CS0103", level="error")], {INSPECTION, CLEANUP})
-        body = markdown(compare(Side([]), head, {}), CONTEXT)
-        self.assertIn("the build is broken", body)
-        self.assertIn("**1 build error**", body)
-        self.assertIn("Fix every error below to merge. The other tools need a build, so they did not run.", body)
-        self.assertNotIn("CS8602", body)
-
-    def test_a_build_broken_on_both_sides_lists_each_error_once(self):
-        both = Side([finding(rule="CS0103", level="error"), finding("second")], {INSPECTION, CLEANUP})
-        body = markdown(compare(both, both, {}), CONTEXT)
-        self.assertIn("The base branch doesn't build either. Fix every error below to merge.", body)
-        self.assertEqual(body.count("CS0103"), 1)
-
-    def test_a_repair_lists_its_findings_without_blocking(self):
-        broken = Side([finding(level="error")], {INSPECTION, CLEANUP})
-        findings = [finding(tool=INSPECTION), finding(level="suggestion", tool=INSPECTION)]
-        body = markdown(compare(broken, Side(findings), {}), CONTEXT)
-        self.assertIn("## ✅ Code quality passes: 1 finding not compared", body)
-        self.assertIn("The base branch doesn't build, so the check couldn't compare these findings with it. They don't "
-                      "block merging.", body)
-        self.assertIn("- ⚠️ **1 inspection warning**", body)
-        self.assertIn("warnings-1-6e7781", body)
-        self.assertIn("<summary>1 suggestion, including any from before this pull request</summary>", body)
-        self.assertNotIn("❌", body)
-        clean = markdown(compare(broken, Side([]), {}), CONTEXT)
-        self.assertIn("passes: nothing to fix", clean)
-        self.assertNotIn("compare these", clean)
-        unfinished = markdown(compare(broken, Side(findings[:1] + [finding()], {CLEANUP}), {}), CONTEXT)
-        self.assertIn("says why. The base branch doesn't build, so", unfinished)
-        self.assertNotIn("Fix every item", unfinished)
-
-    def test_each_unfinished_tool_has_a_badge(self):
-        body = markdown(compare(Side([]), Side([], {INSPECTION, CLEANUP}), {}), CONTEXT)
-        self.assertIn("fails: a tool did not finish", body)
-        self.assertIn("inspection-did%20not%20finish", body)
-        self.assertIn("cleanup-did%20not%20finish", body)
-        self.assertIn("The badges above name each tool that did not finish. Open the [workflow run]"
-                      "(https://github.com/o/r/actions/runs/1) and read the output of the Check step from the top. The "
-                      "first error there says why.\n", body)
-        self.assertIn("warnings-0", body)
-
-    def test_counts_nothing_without_a_compiler_result(self):
-        body = markdown(compare(Side([]), Side([], {COMPILER, INSPECTION, CLEANUP}), {}), CONTEXT)
-        self.assertIn("compiler-did%20not%20finish", body)
-        self.assertNotIn("warnings-0", body)
-
-    def test_a_tool_with_no_base_result_lists_nothing_as_new(self):
-        head = Side([finding(tool=INSPECTION, path="src/Old.cs"), finding()])
-        body = markdown(compare(Side([], {INSPECTION}), head, {}), CONTEXT)
-        self.assertIn("The first error there says why. Fix every item marked ❌ too.", body)
-        self.assertIn("A.cs:4", body)
-        self.assertNotIn("Old.cs", body)
-        self.assertIn("warnings-2-cf222e", body)
-        only_old = Side(head.findings[:1])
-        self.assertIn("warnings-1-6e7781", markdown(compare(Side([], {INSPECTION}), only_old, {}), CONTEXT))
-
-    def test_a_base_build_with_no_result_is_not_called_broken(self):
-        base = Side([], {COMPILER, INSPECTION, CLEANUP})
-        body = markdown(compare(base, Side([finding()]), {}), CONTEXT)
-        self.assertIn("passes: 1 finding not compared", body)
-        self.assertIn("The base branch's build gave no result, so the check couldn't compare these findings with it. "
-                      "They don't block merging. If the base branch does build, run the job again.", body)
-        broken = markdown(compare(base, Side([finding(level="error")], {INSPECTION, CLEANUP}), {}), CONTEXT)
-        self.assertIn("The base branch's build gave no result. Fix every error below to merge.", broken)
-        for comment in (body, broken):
-            self.assertNotIn("The base branch doesn't build", comment)
-
-    def test_a_missing_result_on_the_base_shows_no_net_change(self):
-        broken = Side([finding(level="error")], {INSPECTION, CLEANUP})
-        body = markdown(compare(broken, Side([finding(level="suggestion", tool=INSPECTION)]), {}), CONTEXT)
-        self.assertIn("suggestions-1-6e7781", body)
-
-    def test_stops_a_long_list(self):
-        body = markdown(gate([], [finding(line=n) for n in range(1, 14)]), CONTEXT)
-        self.assertIn("3 more in the job log", body)
-
-    def test_the_longest_comment_fits_the_limit_on_github(self):
-        def many(tool, path, level="warning"):
-            return [Finding(tool, path, line, "R" * 40, "$" * 900, level, f"{line}" + "$" * 900) for line in range(30)]
-
-        old = many(COMPILER, "src/Old.cs")
-        head = [*old, *(f for tool in (COMPILER, INSPECTION, CLEANUP) for f in many(tool, "src/New.cs")),
-                *many(INSPECTION, "src/New.cs", "suggestion")]
-        self.assertLess(len(markdown(gate(old, head), CONTEXT)), 65_536)
-
-    def test_escapes_tool_text(self):
-        hostile = Finding(COMPILER, "x` @someone $a$.cs", 1, "X", "List<int> by @someone in #12\nnext", "warning", "x")
-        body = markdown(gate([], [hostile]), CONTEXT)
-        self.assertIn("List&lt;int&gt; by @<!-- -->someone in #<!-- -->12 next", body)
-        self.assertIn(r"[<code>x\` @<!-- -->someone <span>$</span>a<span>$</span>.cs:1</code>](", body)
-
-
-class CommandTests(unittest.TestCase):
-    WARNING = "A.cs(1,1,1,6): warning X1: M [A.csproj]\n"
-
-    def setUp(self):
-        self.temp = Path(self.enterContext(tempfile.TemporaryDirectory()))
-        self.out = self.temp / "code-quality"
-        for side in ("base", "head"):
-            finish(self.out / side)
-            (self.out / side / "tree" / "A.cs").write_text("first second\n")
-        (self.out / "renames").write_text("")
-
-    def report(self):
-        code, self.log, body = run_module(self.temp)
-        self.assertEqual((self.temp / "summary.md").read_text(encoding="utf-8"), body)
-        return code, body
-
-    def test_a_clean_run_passes(self):
-        self.assertEqual(self.report()[0], 0)
-
-    def test_a_new_finding_fails(self):
-        (self.out / "head" / "build.log").write_text(self.WARNING)
-        self.assertEqual(self.report()[0], 1)
-
-    def test_an_old_finding_in_a_renamed_file_passes(self):
-        (self.out / "base" / "build.log").write_text(self.WARNING)
-        (self.out / "head" / "build.log").write_text(self.WARNING.replace("A.cs", "B.cs"))
-        (self.out / "head" / "tree" / "A.cs").rename(self.out / "head" / "tree" / "B.cs")
-        (self.out / "renames").write_text("R087\0C.cs\0D.cs\0R100\0A.cs\0B.cs\0")
-        self.assertEqual(self.report()[0], 0)
-
-    def test_each_missing_result_fails(self):
-        for side in ("base", "head"):
-            for name in ("build.log", "inspection.sarif", "cleanup.diff"):
-                if (side, name) == ("base", "build.log"):
-                    # A base that never reached its build blocks only a pull request with a finding.
-                    continue
-                with self.subTest(side=side, name=name):
-                    result = self.out / side / name
-                    kept = result.read_text()
-                    result.unlink()
-                    (self.temp / "summary.md").unlink(missing_ok=True)
-                    code, body = self.report()
-                    self.assertEqual(code, 1)
-                    self.assertIn("did not finish", body)
-                    result.write_text(kept)
-
-    def test_the_log_calls_a_finding_new_only_after_a_comparison(self):
-        (self.out / "head" / "build.log").write_text(self.WARNING)
-        (self.out / "head" / "cleanup.diff").write_bytes(
-            b"diff --git a/A.cs b/A.cs\n--- a/A.cs\n+++ b/A.cs\n@@ -1 +1 @@\n-x  y\n+x y\n")
-        (self.out / "base" / "cleanup.diff").unlink()
-        self.assertEqual(self.report()[0], 1)
-        self.assertIn("\nnew warning: A.cs:1: M X1\n", self.log)
-        self.assertIn("\nuncompared warning: A.cs:1: Untidy file.", self.log)
-
-    def test_a_tool_that_needs_a_build_is_no_error_in_the_log(self):
-        base = self.out / "base"
-        (base / "build.log").write_text(self.WARNING.replace("warning", "error"))
-        (base / "inspection.sarif").rename(base / "unfinished.sarif")
-        self.assertEqual(self.report()[0], 0)
-        self.assertIn("The inspection step needs a build, so it did not run on the base branch.", self.log)
-        self.assertNotIn("::error::", self.log)
-
-    def test_reads_a_result_that_is_not_utf_8(self):
-        (self.out / "head" / "cleanup.diff").write_bytes(
-            b"diff --git a/A.cs b/A.cs\n--- a/A.cs\n+++ b/A.cs\n@@ -1 +1 @@\n-// \xa9  x\n+// \xa9 x\n")
-        self.assertIn("**1 newly untidy file**", self.report()[1])
-
-    def test_tool_text_cannot_issue_a_workflow_command(self):
-        (self.out / "head" / "build.log").write_text("A.cs(1,1,1,6): warning X1: ##[error]One [A.csproj]\n")
-        (self.out / "head" / "cleanup.diff").write_bytes(
-            b"diff --git a/A.cs b/A.cs\n--- a/A.cs\n+++ b/A.cs\n@@ -1 +1 @@\n-x  ##[error]Two\r::error::Three\n+x\n")
-        tokens = set()
-        for _ in range(2):
-            (self.temp / "summary.md").unlink(missing_ok=True)
-            self.report()
-            # The runner ignores every command from the first line until it reads the token again.
-            token, tool_text, rest = re.fullmatch(
-                r"::stop-commands::(\w{32,})\n(.*)\n::\1::\n(.*)", self.log, re.DOTALL).groups()
-            for hostile in ("##[error]One", "##[error]Two", "::error::Three"):
-                self.assertIn(hostile, tool_text)
-            self.assertEqual(rest, "")
-            tokens.add(token)
-        self.assertEqual(len(tokens), 2)
-
-    def test_an_unreadable_result_still_writes_a_failing_comment(self):
-        (self.out / "head" / "inspection.sarif").write_text("{")
-        self.assertEqual(self.report()[0], 1)
 
 
 if __name__ == "__main__":
