@@ -48,14 +48,13 @@ def without_markers(value: str) -> str:
     return re.sub(r"(<!--[\s#/*]*)vale\b", r"\1-vale", value)
 
 
-def lint_text(out: Path, front_matter: bool = True) -> None:
+def lint_text(out: Path) -> None:
     """Runs Vale on the text from outside the repository. A marker in the title or the description would silence a rule
     with no diff to show it, so none works there.
     """
     pull = json.loads(read(out / "api.json"))
-    texts = {TITLE: pull["title"], DESCRIPTION: pull["body"] or ""}
-    if not front_matter:
-        texts[DESCRIPTION] = OPENING.sub(r"\1***", texts[DESCRIPTION])
+    # GitHub reads no front matter in a description, so an opening `---` or `{` is part of its text.
+    texts = {TITLE: pull["title"], DESCRIPTION: OPENING.sub(r"\1***", pull["body"] or "")}
     (out / "pull").mkdir(exist_ok=True)
     for name, value in (texts | CANARIES).items():
         value = without_markers(value).replace("\r", "")
@@ -95,12 +94,10 @@ def run_vale(out: Path, folder: str, config: str, result: str) -> None:
         (out / "error").write_text(reason, encoding="utf-8")
         raise SystemExit(f"::error::Vale failed on {folder}. {reason}")
     findings = json.loads(done.stdout)
-    # The repository's `.vale.ini` doesn't apply to the title or the description.
-    advice = "Fix it." if folder == PULL else "Fix it, or exempt the file in .vale.ini."
     for error in unreadable:
         findings.setdefault(error["Path"], []).append({
             "Line": error["Line"], "Check": error["Code"], "Severity": "error", "Match": error["Match"],
-            "Message": f"Vale can't read this front matter: {error['Text']}. {advice}"})
+            "Message": f"Vale can't read this front matter: {error['Text']}. Fix it, or exempt the file in .vale.ini."})
     (out / result).write_text(json.dumps(findings), encoding="utf-8")
 
 
@@ -125,7 +122,7 @@ def read_findings(result: Path, tool: str) -> list[Finding]:
 
 
 def read_text(out: Path) -> list[Finding]:
-    """Gives the findings in the title, then in the description. Raises an error when Vale missed a fault in a canary."""
+    """Gives the findings in the title, then the description. Raises an error when Vale missed a fault in a canary."""
     pull = read_findings(out / "pull.json", PULL)
     for name in CANARIES:
         packages = {finding.rule.split(".")[0] for finding in pull if finding.path == name}
@@ -237,8 +234,7 @@ def issue(out: Path) -> int:
     if json.loads(read(out / "api.json"))["author_association"] not in TEAM:
         print("The check reads only an issue from the owner, a member, or a collaborator.")
         return 0
-    # GitHub doesn't read front matter in an issue, so an opening `---` or `{` is part of its text.
-    lint_text(out, front_matter=False)
+    lint_text(out)
     findings = read_text(out)
     log(compare(Side([]), Side(findings), Change()))
     if found := blocking(findings):

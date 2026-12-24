@@ -154,10 +154,9 @@ class ProseTests(unittest.TestCase):
         code, new, comment = self.check({}, {"page.md": BROKEN + COLOUR})
         self.assertEqual((code, new), (1, ["page.md:1 E201", "page.md:5 House.Spelling"]))
         self.assertIn("mapping values are not allowed in this context. Fix it, or exempt the file", comment)
-        # A repository can't exempt its description.
-        _, new, comment = self.check({}, {}, body=BROKEN + "Text.")
-        self.assertEqual(new, ["description.md:1 E201"])
-        self.assertTrue("Fix it." in comment and "exempt the file" not in comment, comment)
+        # GitHub shows a description's front matter as text, so an opening line is only a rule there.
+        code, new, _ = self.check({}, {}, body=f"---\n\nThe new page.\n\n---\n\n{COLOUR}")
+        self.assertEqual((code, new), (1, ["description.md:7 House.Spelling"]), self.log)
 
     def test_new_text_in_front_matter_that_vale_cannot_read_blocks(self):
         page = f"{BROKEN}One.\n"
