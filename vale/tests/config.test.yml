@@ -119,13 +119,12 @@
     export const behavior = "behavior";
   want: |
     1:8:House.Spelling:Use Australian spelling: 'behaviour' instead of 'behavior'.
-- name: checks comments in .ps1 files and ignores the code
+- name: ignores PowerShell
   format: ps1
   input: |
     # The behavior changed.
     $behavior = 1
-  want: |
-    1:7:House.Spelling:Use Australian spelling: 'behaviour' instead of 'behavior'.
+  want: ''
 - name: checks comments in .py files and ignores the code
   format: py
   input: |

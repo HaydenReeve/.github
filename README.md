@@ -93,7 +93,7 @@ Copy [`.github/workflows/leak_guard.yml`](.github/workflows/leak_guard.yml) and 
 
 `vale/House` is a [Vale](https://vale.sh) package that checks Markdown and code comments.
 
-It reads comments in `.cpp`, `.cs`, `.css`, `.h`, `.js`, `.lua`, `.mjs`, `.ps1`, `.py`, `.ts`, and `.tsx` files. Its own `House` style checks Australian spelling, banned words, vague verbs, clauses such as "nobody asked for", and footers that say Claude wrote the text. The package also switches on rules from 13 public packages, and runs [Plainsong](https://github.com/HaydenReeve/vale-plainsong) on Markdown.
+It reads comments in `.cpp`, `.cs`, `.css`, `.h`, `.js`, `.lua`, `.mjs`, `.py`, `.ts`, and `.tsx` files. Its own `House` style checks Australian spelling, banned words, vague verbs, clauses such as "nobody asked for", and footers that say Claude wrote the text. The package also switches on rules from 13 public packages, and runs [Plainsong](https://github.com/HaydenReeve/vale-plainsong) on Markdown.
 
 | Level | What to do |
 | --- | --- |
@@ -111,7 +111,7 @@ Older versions apply the public packages last, so they override these rules.
 
    ```ini
    StylesPath = .vale/styles
-   Packages = https://github.com/HaydenReeve/.github/releases/download/v0.2.0/House.zip
+   Packages = https://github.com/HaydenReeve/.github/releases/download/v0.3.2/House.zip
    ```
 
 2. Add `.vale/` to `.gitignore`.
@@ -131,7 +131,7 @@ Microsoft.Adverbs = NO
 BasedOnStyles =
 ```
 
-Put an identifier in backticks to exempt it, such as `` `color` ``. That works in Markdown and in most comments. It doesn't work in PowerShell comments, or inside a tag such as `<summary>`. In a C# comment, use `<c>color</c>`.
+Put an identifier in backticks to exempt it, such as `` `color` ``. That works in Markdown and in code comments. It doesn't work inside a tag such as `<summary>`. In a C# comment, use `<c>color</c>`.
 
 ## Development
 
