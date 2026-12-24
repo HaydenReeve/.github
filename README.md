@@ -64,3 +64,9 @@ The repository's leak guard blocks commits and pushes that contain personal or m
 - `tests/` holds the unit tests of the module and of the script that runs the tools.
 - `.githooks/` holds the leak guard's git hooks.
 - `.github/workflows/` holds the test workflow.
+
+## Licence
+
+This repository uses the GNU Affero General Public License, version 3 only (`AGPL-3.0-only`). See [LICENSE](LICENSE).
+
+Running a check on your repository does not change its licence. Each file you copy from here or from `sts2-ludicrous-speed` keeps the licence of the repository it came from.
