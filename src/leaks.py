@@ -13,7 +13,7 @@ from checks import GREY, RED, badge, capped, fold, plural, publish, run_page, te
 # Each rule's name for one leak, and for several.
 RULES = {"credential": ("credential", "credentials"), "profile-path": ("user profile path", "user profile paths"),
          "drive-path": ("drive path", "drive paths"), "email": ("email address", "email addresses")}
-# Dependabot's commits end with a GitHub support address, and its descriptions quote release notes from other projects.
+# Dependabot's descriptions quote release notes from other projects.
 DEPENDABOT = "dependabot[bot]"
 PURGE_DOCS = ("https://docs.github.com/en/authentication/keeping-your-account-and-data-secure/"
               "removing-sensitive-data-from-a-repository")
@@ -130,7 +130,7 @@ def markdown(new: Scan | None, old: Scan | None, author: str, base: str, run: st
             "", *leak_lines(earlier)])
     lines += fold("What this check enforces", [
         "- A user profile path, a drive path, an email address, or a credential fails the check. An address that "
-        "contains `noreply` passes.",
+        "contains `noreply` passes, and so does the GitHub support address that Dependabot signs with.",
         "- The check reads every commit of the pull request with its message, and the pull request's title and "
         "description. A leak that a later commit deletes still fails.",
         "- It can't find a private name, because a public check can't hold the list of them. The [local "

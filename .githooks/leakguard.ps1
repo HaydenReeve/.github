@@ -74,6 +74,9 @@ if ($userName) {
 }
 $identityTerms = @($Mode -eq 'ci' ? @() : ($identityTerms | Select-Object -Unique))
 
+# Dependabot signs its commits off with GitHub's support address, so that address
+# passes too.
+$publicEmail = '(?i)noreply|^support@github\.com$'
 $emailPattern = '[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}'
 $patternRules = [ordered]@{
     # The second form includes Git Bash's /c/Users and WSL's /mnt/c/Users.
@@ -95,7 +98,7 @@ function Test-Line([string]$Text, [string]$Location) {
         if ($Text -match $patternRules[$rule]) { $findings.Add("$rule $Location") }
     }
     foreach ($m in [regex]::Matches($Text, $emailPattern)) {
-        if ($m.Value -notmatch '(?i)noreply') { $findings.Add("email $Location"); break }
+        if ($m.Value -notmatch $publicEmail) { $findings.Add("email $Location"); break }
     }
     $termText = $Text
     foreach ($term in $allowTerms) { $termText = $termText.Replace($term, '') }
