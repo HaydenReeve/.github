@@ -1,0 +1,220 @@
+"""Runs Vale on the base commit and on the pull request, compares the findings, applies the gate, and writes the
+comment. It works in `prose-quality/` in the runner's temporary folder.
+"""
+
+import json
+import os
+import re
+import subprocess
+import sys
+from collections import Counter
+from dataclasses import replace
+from pathlib import Path
+
+from checks import (
+    RED, Change, Context, Finding, Side, Verdict, badge, badges, blocking, compare, details, finding_lines,
+    fix_request, log, parse_suppressions, passed, plural, publish, read, read_moves, run_context,
+    suppression_lines, text, to_read)
+from leaks import DEPENDABOT
+
+# A finding in a file of the repository, or in the pull request's title or description.
+FILES, PULL = "files", "pull"
+TITLE, DESCRIPTION = "title.md", "description.md"
+# These files decide what the check reads, and which rules it applies.
+OWN_FILES = (".vale.ini", ".github/workflows/prose_quality.yml", ".github/actions/prose-quality/",
+             # The shared check runs its own copy of these on a pull request to its own repository.
+             "actions/prose-quality/", "src/prose.py", "src/checks.py", "src/leaks.py", "vale/House/")
+# Vale's output for clean text is the same as its output without any rules. So each run also lints these faults, which
+# rules from House, from a public package, and in Markdown from Plainsong must find.
+CANARIES = {"canary.md": "# A canary\n\nThis color is simply wrong. You can leverage it.\n",
+            "canary.py": "# This color is simply wrong.\n"}
+
+# A comment that silences a rule. The comment can cover more than one line.
+MARKER = re.compile(r"(?:<!--\s*|^)vale\s+(?:off|styles?\s+=.*?|[^=<>]+=\s+(?:NO|off))\s*(?=-->|$)")
+# A comment that ends one of those. It isn't a reason for the next one.
+END = re.compile(r"<!--\s*vale\s+(?:on|[^=<>]+=\s+(?:YES|on))\s*-->")
+# Text in backticks. Vale obeys no marker there, so it's an example.
+CODE_SPAN = re.compile(r"(?<!`)(`+)(?!`).*?(?<!`)\1(?!`)")
+FRONT_MATTER = re.compile(rb"\A\s*(---|\+\+\+)[ \t\r]*\n.*?^\1[ \t\r]*$", re.DOTALL | re.MULTILINE)
+
+
+def without_markers(value: str) -> str:
+    """Stops every marker from working, and moves no line."""
+    return re.sub(r"(<!--[\s#/*]*)vale\b", r"\1-vale", value)
+
+
+def write_text(out: Path) -> None:
+    """Writes the text that Vale reads from outside the repository. A marker in the title or the description would
+    silence a rule with no diff to show it, so none works there.
+    """
+    pull = json.loads(read(out / "api.json"))
+    texts = {TITLE: pull["title"], DESCRIPTION: pull["body"] or ""}
+    (out / "pull").mkdir(exist_ok=True)
+    for name, value in (texts | CANARIES).items():
+        value = without_markers(value).replace("\r", "")
+        (out / "pull" / name).write_text(value + "\n", encoding="utf-8", newline="\n")
+
+
+def run_vale(out: Path, folder: str, config: str, result: str) -> None:
+    """Leaves Vale's findings in `result`, or no file at all when Vale fails.
+
+    Vale fails when the front matter of any file isn't valid, even in a file that the pull request doesn't touch. That
+    becomes a finding, which the gate pairs like any other, and Vale reads the rest of the file.
+    """
+    def run() -> tuple[subprocess.CompletedProcess[str], list[dict]]:
+        done = subprocess.run(["vale", "--no-global", "--no-exit", "--output=JSON", "--config", str(out / config), "."],
+                              cwd=out / folder, capture_output=True, encoding="utf-8")
+        errors = re.findall(r"^{$.*?^}$", done.stderr, re.DOTALL | re.MULTILINE) if done.returncode else []
+        return done, [json.loads(error) for error in errors]
+
+    done, errors = run()
+    unreadable = [error for error in errors if error["Code"] == "E201"]
+    if unreadable:
+        for error in unreadable:
+            path = out / folder / error["Path"]
+            content = path.read_bytes()
+            block = FRONT_MATTER.match(content)
+            # Vale reads nothing in the block, so any change to it has to count as new.
+            error["Match"] = block[0].decode("utf-8", "replace") if block else ""
+            path.write_bytes(FRONT_MATTER.sub(lambda match: b"\n" * match[0].count(b"\n"), content))
+        done, errors = run()
+    if done.returncode:
+        reason = "; ".join(f"{error['Path']}: {error['Text']}".removeprefix(": ") for error in errors) or done.stderr
+        (out / "error").write_text(reason, encoding="utf-8")
+        raise SystemExit(f"::error::Vale failed on {folder}. {reason}")
+    findings = json.loads(done.stdout)
+    # The repository's `.vale.ini` doesn't apply to the title or the description.
+    advice = "Fix it." if folder == PULL else "Fix it, or exempt the file in .vale.ini."
+    for error in unreadable:
+        findings.setdefault(error["Path"], []).append({
+            "Line": error["Line"], "Check": error["Code"], "Severity": "error", "Match": error["Match"],
+            "Message": f"Vale can't read this front matter: {error['Text']}. {advice}"})
+    (out / result).write_text(json.dumps(findings), encoding="utf-8")
+
+
+def lint(out: Path) -> None:
+    write_text(out)
+    run_vale(out, "pull", "pull.ini", "pull.json")
+    for side in ("head", "base"):
+        run_vale(out, side, "files.ini", f"{side}.json")
+        # A second reading without the markers shows what they hide.
+        for path in (out / side).rglob("*"):
+            if path.is_file() and not path.is_symlink():
+                old = path.read_bytes().decode("utf-8", "surrogateescape")
+                if (new := without_markers(old)) != old:
+                    path.write_bytes(new.encode("utf-8", "surrogateescape"))
+        run_vale(out, side, "files.ini", f"{side}-unmarked.json")
+
+
+def read_findings(result: Path, tool: str) -> list[Finding]:
+    findings = [Finding(tool, path.replace("\\", "/"), alert["Line"], alert["Check"], alert["Message"],
+                        alert["Severity"], " ".join(alert["Match"].split()) or alert["Message"])
+                for path, alerts in json.loads(read(result)).items() for alert in alerts]
+    return sorted(findings, key=lambda finding: (finding.path, finding.line))
+
+
+def read_verdict(out: Path) -> Verdict:
+    """Raises an error when a result is missing or unreadable, or when Vale missed a fault in a canary."""
+    pull = read_findings(out / "pull.json", PULL)
+    for name in CANARIES:
+        packages = {finding.rule.split(".")[0] for finding in pull if finding.path == name}
+        ours = {"House", "Plainsong"} if name.endswith(".md") else {"House"}
+        if not (ours <= packages and packages - {"House", "Plainsong"}):
+            raise ValueError(f"Vale missed a known fault in {name}, so some of its rules are missing.")
+    # Dependabot's descriptions quote release notes from other projects.
+    dependabot = json.loads(read(out / "api.json"))["user"]["login"] == DEPENDABOT
+    pull = sorted((finding for finding in pull if finding.path not in CANARIES and not dependabot),
+                  key=lambda finding: finding.path != TITLE)
+    base, head = (read_findings(out / f"{side}.json", FILES) for side in ("base", "head"))
+    base_hidden, head_hidden = (
+        list((Counter(read_findings(out / f"{side}-unmarked.json", FILES)) - Counter(seen)).elements())
+        for side, seen in (("base", base), ("head", head)))
+    diff = CODE_SPAN.sub(lambda span: span[0].replace("<!--", ""), END.sub("", read(out / "changes.diff")))
+    change = Change(read_moves(out), parse_suppressions(diff, lambda path: MARKER),
+                    checks=[path for path in read(out / "changed").split("\0")[:-1] if path.startswith(OWN_FILES)])
+    hidden = blocking(compare(Side(base_hidden), Side(head_hidden), change).new)
+    return compare(Side(base), Side(head + pull), replace(change, hidden=hidden))
+
+
+def placed(finding: Finding) -> Finding:
+    """Names the place of a finding in the title or the description, which has no file to link to."""
+    if finding.tool != PULL:
+        return finding
+    place = "The title" if finding.path == TITLE else f"Line {finding.line} of the description"
+    return replace(finding, path="", message=f"{place}: {finding.message}")
+
+
+def results(verdict: Verdict, context: Context) -> list[str]:
+    """Lists what blocks."""
+    lines, new = [], blocking(verdict.new)
+    files, pull = ([finding for finding in new if finding.tool == tool] for tool in (FILES, PULL))
+    if files:
+        lines += [f"- ❌ **{plural(len(files), 'new finding')}**", *finding_lines(files, context)]
+    if pull:
+        lines += [f"- ❌ **{plural(len(pull), 'finding')} in the title and the description**",
+                  *finding_lines(pull, context)]
+    if verdict.change.unexplained:
+        lines += [f"- ❌ **{plural(len(verdict.change.unexplained), 'new suppression')} without a reason**",
+                  *suppression_lines(verdict.change.unexplained, context), "",
+                  "  Write the reason in three words or more, in a second comment on the same line or directly above.",
+                  ""]
+    return lines
+
+
+def markdown(verdict: Verdict | None, context: Context, error: str = "") -> str:
+    enforces = [
+        "- A new error or warning in a Markdown file, a code comment, the title, or the description fails the check. "
+        "So does a new suppression without a reason. Suggestions never block.",
+        "- The check runs the same rules on the base branch and on the pull request. A finding that is on both never "
+        "blocks, even when its line moves. If you edit the text that a rule flags, the finding counts as new.",
+        "- To silence a wrong finding, put `<!-- vale Style.Rule = NO -->` above the text and "
+        "`<!-- vale Style.Rule = YES -->` below it. Give the reason in three words or more, in a comment beside the "
+        "first one. This doesn't work in the title or the description.",
+        "- After you edit the title or the description, the check runs again. It doesn't read either one in a pull "
+        "request from Dependabot.",
+        "- Each badge shows the total for the repository, the title, and the description, then any change from the base "
+        "branch.",
+        "- The rules are in [`HaydenReeve/.github`](https://github.com/HaydenReeve/.github#prose-rules). The "
+        "repository's own `.vale.ini` can change them, or exempt files."]
+    if verdict is None:
+        return "\n".join([
+            "## ❌ Prose quality fails: the check did not finish", "", badge("Vale", "did not finish", RED, context.run),
+            "", "### Results", "", "> [!CAUTION]", "> **Blocks merging.** Run the job again, because a failed download "
+            f"can cause this. If it fails again, open the [workflow run]({context.run}) and read its output from the "
+            "top. The first error there says why.",
+            *[f">\n> Vale's error: <code>{text(error)}</code>"] * bool(error), "",
+            *details(compare(Side([]), Side([]), Change()), context, enforces)])
+    verdict = replace(verdict, new=[placed(finding) for finding in verdict.new])
+    new, old, fixed = (blocking(findings) for findings in (verdict.new, verdict.old, verdict.fixed))
+    if verdict.passes:
+        title, summary = passed("Prose quality", old, fixed, verdict.change)
+    else:
+        title = f"❌ Prose quality fails: {verdict.to_fix:,} to fix"
+        summary = ["### Results", "", "> [!CAUTION]", f"> **Blocks merging.** {' '.join(fix_request(new, fixed))}", "",
+                   *results(verdict, context), ""]
+    return "\n".join([f"## {title}", "", badges(verdict, context), "", *summary, *to_read(verdict.change, context),
+                      *details(verdict, context, enforces)])
+
+
+def report(out: Path) -> int:
+    try:
+        verdict = read_verdict(out)
+    except (OSError, ValueError, LookupError, TypeError, AttributeError) as error:
+        print(f"::error::The check did not finish: {type(error).__name__}: {error}")
+        verdict = None
+    publish(out, markdown(verdict, run_context("the Markdown, code comments, title, and description"),
+                          read(out / "error")))
+    if verdict:
+        log(verdict)
+    # A pull request that changes only code gets a comment only when there is something to fix or to read.
+    says = (not verdict or not verdict.passes or verdict.change.checks or verdict.change.suppressions
+            or verdict.change.hidden or any(path.lower().endswith(".md") for path in read(out / "changed").split("\0")))
+    with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as output:
+        output.write(f"comment={'true' if says else 'false'}\n")
+    return 0 if verdict and verdict.passes else 1
+
+
+if __name__ == "__main__":
+    sys.stdout.reconfigure(encoding="utf-8")
+    folder = Path(os.environ["RUNNER_TEMP"]) / "prose-quality"
+    sys.exit(lint(folder) if sys.argv[1:] == ["lint"] else report(folder))

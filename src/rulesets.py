@@ -50,8 +50,11 @@ def wanted_rulesets(repository: str) -> list[dict]:
     """Gives the shared rulesets with the repository's own required checks, and the extra ones it asks for."""
     main, *others = deepcopy(RULES["rulesets"])
     asked = REPOSITORIES[repository]
-    own_checks = [{"context": name, "integration_id": GITHUB_ACTIONS} for name in asked["required_checks"]]
-    required_checks(main).extend(own_checks)
+
+    def checks(names: list[str]) -> list[dict]:
+        return [{"context": name, "integration_id": GITHUB_ACTIONS} for name in names]
+
+    required_checks(main).extend(checks(asked["required_checks"]))
     if asked.get("release_branches"):
         release = {**deepcopy(main), "name": "Release Branches",
                    "conditions": {"ref_name": {"include": ["refs/heads/release/*"], "exclude": []}}}
@@ -60,7 +63,7 @@ def wanted_rulesets(repository: str) -> list[dict]:
         others.append(release)
     if asked.get("tested_tags"):
         tested = deepcopy(RULES["tested_tags"])
-        required_checks(tested).extend(own_checks)
+        required_checks(tested).extend(checks(asked["tested_tags"]))
         others.append(tested)
     return [main, *others]
 

@@ -74,6 +74,8 @@ class Change:
     outside: list[str] = field(default_factory=list)
     # The changed files that decide which checks run, and at which version.
     checks: list[str] = field(default_factory=list)
+    # The new findings that a suppression hides.
+    hidden: list[Finding] = field(default_factory=list)
 
     @property
     def unexplained(self) -> list[Suppression]:
@@ -233,12 +235,14 @@ def words(*lines: str) -> str:
     return value if len(re.findall(r"[^\W\d_]{2,}", value)) > 2 else ""
 
 
-def comment_above(lines: list[str], pattern: re.Pattern[str]) -> str:
+def comment_above(lines: list[str], pattern: re.Pattern[str], path: str) -> str:
     """Reads the comment that ends on the last of these lines."""
+    # In Markdown, a line that starts with `#` is a heading.
+    markdown = path.lower().endswith(".md")
     comment, block = [], False
     for line in reversed(lines):
         block = block or line.endswith(("-->", "*/"))
-        if not (block or COMMENT.match(line)) or pattern.search(line):
+        if not (block or not markdown and COMMENT.match(line)) or pattern.search(line):
             break
         comment.insert(0, line)
         block = block and not re.search(r"<!--|/\*", line)
@@ -266,12 +270,18 @@ def silenced(hunk: str, mark: str, path: str, pattern: re.Pattern[str]) -> list[
             rest = whole[end:].split("\n")[0]
             code = " ".join((whole[:end] + rest).split())
         own = REASON.search(rest)
-        reason = reason or own and words(own[1]) or comment_above(codes[max(0, index - REACH):index], pattern)
+        reason = reason or own and words(own[1]) or comment_above(
+            codes[max(0, index - REACH):index], pattern, path)
         found.append(Suppression(path, start + index, code, reason))
     return found
 
 
-def parse_suppressions(diff: str) -> list[Suppression]:
+def code_suppression(path: str) -> re.Pattern[str] | None:
+    return SUPPRESSIONS.get(Path(path).suffix.lower())
+
+
+def parse_suppressions(diff: str, pattern_for: Callable[[str], re.Pattern[str] | None] = code_suppression
+                       ) -> list[Suppression]:
     """Finds each suppression that a `git diff` adds. One that the same file also loses only moved."""
     def key(suppression: Suppression) -> str:
         # A package update changes a version beside a suppression, and cleanup can wrap one.
@@ -282,7 +292,7 @@ def parse_suppressions(diff: str) -> list[Suppression]:
         # Every line of a hunk opens with a mark, so none looks like a header.
         header, *hunks = re.split(r"^(?=@@ )", part, flags=re.MULTILINE)
         name = re.search(r"^\+\+\+ b/(.*?)\t?$", header, re.MULTILINE)
-        pattern = name and SUPPRESSIONS.get(Path(name[1]).suffix.lower())
+        pattern = name and pattern_for(name[1])
         if not pattern:
             continue
         removed = Counter(key(found) for hunk in hunks for found in silenced(hunk, "-", name[1], pattern))
@@ -460,6 +470,9 @@ def to_read(change: Change, context: Context) -> list[str]:
     if explained:
         lines += [f"- **{plural(len(explained), 'new suppression')} with a reason**",
                   *suppression_lines(explained, context), ""]
+    if change.hidden:
+        lines += [f"- **{plural(len(change.hidden), 'new finding')} hidden by a suppression**",
+                  *finding_lines(change.hidden, context), ""]
     return ["### Read these before you merge", "", *lines] if lines else []
 
 
@@ -480,6 +493,38 @@ def publish(out: Path, body: str) -> None:
         summary.write(body)
 
 
+def passed(check: str, old: list[Finding], fixed: list[Finding], change: Change) -> tuple[str, list[str]]:
+    """Gives the heading and the summary of a pull request that adds nothing to fix."""
+    title = f"✅ {check} passes: " + (f"{len(fixed):,} fixed" if fixed else
+                                     "nothing new to fix" if old else "nothing to fix")
+    # A suppression can also clear a finding.
+    praise = "" if change.suppressions or change.hidden else " Nice work."
+    return title, [f"This pull request clears {plural(len(fixed), 'finding')}.{praise}" if fixed else
+                   "This pull request doesn't add an error or a warning.", ""]
+
+
+def fix_request(new: list[Finding], fixed: list[Finding]) -> list[str]:
+    """Says what a pull request must do to merge."""
+    swap = (f"This pull request adds {plural(len(new), 'finding')} and clears {len(fixed):,}. A cleared finding doesn't "
+            "make up for a new one.")
+    return [swap] * bool(new and fixed) + ["Fix every item marked ❌ to merge."]
+
+
+def details(verdict: Verdict, context: Context, enforces: list[str]) -> list[str]:
+    """Lists the findings that don't block, then what the check enforces and what it read."""
+    old = blocking(verdict.old)
+    suggestions = [finding for finding in verdict.known if finding.level not in BLOCKING]
+    lines = ["### Details", ""]
+    if old:
+        lines += fold(f"{plural(len(old), 'finding')} from before this pull request", finding_lines(old, context))
+    if suggestions:
+        title = (f"{plural(len(suggestions), 'suggestion')}, including any from before this pull request"
+                 if verdict.base_broken else plural(len(suggestions), "new suggestion"))
+        lines += fold(title, finding_lines(suggestions, context))
+    return [*lines, *fold("What this check enforces", enforces),
+            f"<sub>Checked {context.target} at {context.sha[:9]} · [Workflow run]({context.run})</sub>", ""]
+
+
 def markdown(verdict: Verdict, context: Context) -> str:
     new, old, fixed = (blocking(findings) for findings in (verdict.known, verdict.old, verdict.fixed))
     uncompared = ("The base branch doesn't build, so the check couldn't compare these findings with it. They don't "
@@ -488,12 +533,7 @@ def markdown(verdict: Verdict, context: Context) -> str:
         title = f"✅ Code quality passes: {plural(len(new), 'finding')} not compared"
         summary = ["### Results", "", "> [!NOTE]", f"> {uncompared}", "", *results(verdict, new, context), ""]
     elif verdict.passes:
-        title = "✅ Code quality passes: " + (f"{len(fixed):,} fixed" if fixed else
-                                             "nothing new to fix" if old else "nothing to fix")
-        # A suppression can also clear a finding.
-        summary = [f"This pull request clears {plural(len(fixed), 'finding')}."
-                   + ("" if verdict.change.suppressions else " Nice work.") if fixed else
-                   "This pull request doesn't add an error or a warning.", ""]
+        title, summary = passed("Code quality", old, fixed, verdict.change)
     else:
         title = "❌ Code quality fails: " + ("the build is broken" if verdict.broken else
                                             "the base branch gave no result" if verdict.base_missing else
@@ -512,23 +552,13 @@ def markdown(verdict: Verdict, context: Context) -> str:
                        f"[workflow run]({context.run}) and read the output of the Check step from the top. The first "
                        "error there says why.", *["Fix every item marked ❌ too."] * bool(verdict.to_fix)]
         else:
-            reasons = [f"This pull request adds {plural(len(new), 'finding')} and clears {len(fixed):,}. A cleared "
-                       "finding doesn't make up for a new one."] * bool(new and fixed)
-            reasons += ["Fix every item marked ❌ to merge."]
+            reasons = fix_request(new, fixed)
         if new and verdict.base_broken and not verdict.broken:
             reasons += [uncompared]
         summary = ["### Results", "", "> [!CAUTION]", f"> **Blocks merging.** {' '.join(reasons)}", "",
                    *results(verdict, new, context), ""]
     summary += to_read(verdict.change, context)
-    suggestions = [finding for finding in verdict.known if finding.level not in BLOCKING]
-    lines = [f"## {title}", "", badges(verdict, context), "", *summary, "### Details", ""]
-    if old:
-        lines += fold(f"{plural(len(old), 'finding')} from before this pull request", finding_lines(old, context))
-    if suggestions:
-        title = (f"{plural(len(suggestions), 'suggestion')}, including any from before this pull request"
-                 if verdict.base_broken else plural(len(suggestions), "new suggestion"))
-        lines += fold(title, finding_lines(suggestions, context))
-    lines += fold("What this check enforces", [
+    return "\n".join([f"## {title}", "", badges(verdict, context), "", *summary, *details(verdict, context, [
         "- A new error or warning from the compiler or from inspection fails the check. So does a tidy file that "
         "becomes untidy, a failed build, a tool that doesn't finish, or a project outside the solution.",
         "- A suppression silences a rule, such as with `#pragma warning disable` or `NoWarn`. A new one needs a "
@@ -541,9 +571,7 @@ def markdown(verdict: Verdict, context: Context) -> str:
         "- Each badge shows the total for the whole solution, then any change from the base branch. Suggestions never "
         "block.",
         "- Inspection runs `jb inspectcode`. The rules are in "
-        "[`HaydenReeve/.github`](https://github.com/HaydenReeve/.github)."])
-    lines += [f"<sub>Checked {context.target} at {context.sha[:9]} · [Workflow run]({context.run})</sub>", ""]
-    return "\n".join(lines)
+        "[`HaydenReeve/.github`](https://github.com/HaydenReeve/.github)."])])
 
 
 # ---- The command ----------------------------------------------------------------------------------------------------
@@ -576,24 +604,25 @@ def read_side(folder: Path) -> Side:
     return Side(without_repeats(findings), unfinished)
 
 
-def report(out: Path) -> int:
+def read(path: Path) -> str:
+    """Reads a file that an earlier step leaves. Without it, that step failed, and so did a tool."""
+    return path.read_bytes().decode("utf-8", "replace") if path.exists() else ""
+
+
+def read_moves(out: Path) -> dict[str, str]:
+    """Reads the renames. Git writes a status, an old path, and a new path for each file."""
+    renames = read(out / "renames").split("\0")
+    return dict(zip(renames[1::3], renames[2::3]))
+
+
+def run_context(target: str) -> Context:
     env = os.environ
-
-    def read(name: str) -> str:
-        """Reads a file that an earlier step leaves. Without it, that step failed, and so did a tool."""
-        return (out / name).read_bytes().decode("utf-8", "replace") if (out / name).exists() else ""
-
-    # Git writes a status, an old path, and a new path for each file.
-    renames = read("renames").split("\0")
-    change = Change(dict(zip(renames[1::3], renames[2::3])),
-                    # A UTF-16 file has a null in each character that the patterns look for.
-                    parse_suppressions(read("changes.diff").replace("\0", "")),
-                    read("head/outside").splitlines(), read("checks").split("\0")[:-1])
-    verdict = compare(read_side(out / "base"), read_side(out / "head"), change)
     sha = env["GITHUB_SHA"]
-    blob = f"{env['GITHUB_SERVER_URL']}/{env['GITHUB_REPOSITORY']}/blob/{sha}"
-    publish(out, markdown(verdict, Context(env["SOLUTION"], blob, run_page(), sha)))
+    return Context(target, f"{env['GITHUB_SERVER_URL']}/{env['GITHUB_REPOSITORY']}/blob/{sha}", run_page(), sha)
 
+
+def log(verdict: Verdict) -> None:
+    """Lists everything in the job log, because the comment stops a long list."""
     for state, findings in (("new", verdict.new), ("old", verdict.old), ("fixed", verdict.fixed)):
         for finding in findings:
             uncompared = findings is verdict.new and (verdict.base_broken or finding.tool in verdict.unfinished)
@@ -601,12 +630,24 @@ def report(out: Path) -> int:
                   f"{finding.message} {finding.rule}".rstrip())
             if finding.diff and findings is verdict.new:
                 print(finding.diff)
-    for path in change.outside:
+    for path in verdict.change.outside:
         print(f"outside the solution: {path}")
-    for found in change.suppressions:
+    for found in verdict.change.suppressions:
         print(f"new suppression with{'' if found.reason else 'out'} a reason: {found.path}:{found.line}: {found.code}")
-    for path in change.checks:
+    for finding in verdict.change.hidden:
+        print(f"hidden {finding.level}: {finding.path}:{finding.line}: {finding.message} {finding.rule}")
+    for path in verdict.change.checks:
         print(f"changed check file: {path}")
+
+
+def report(out: Path) -> int:
+    change = Change(read_moves(out),
+                    # A UTF-16 file has a null in each character that the patterns look for.
+                    parse_suppressions(read(out / "changes.diff").replace("\0", "")),
+                    read(out / "head" / "outside").splitlines(), read(out / "checks").split("\0")[:-1])
+    verdict = compare(read_side(out / "base"), read_side(out / "head"), change)
+    publish(out, markdown(verdict, run_context(os.environ["SOLUTION"])))
+    log(verdict)
     return 0 if verdict.passes else 1
 
 

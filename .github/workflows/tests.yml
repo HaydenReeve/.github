@@ -48,6 +48,19 @@ jobs:
           tar --extract --file gitleaks.tar.gz gitleaks
           echo "$RUNNER_TEMP/gitleaks" >> "$GITHUB_PATH"
 
+      - name: Install Vale
+        env:
+          VERSION: 3.33.1
+          SHA256: 72ea3b5b3fd73a06c036e30327feba0d0f90b76bb0921164be389f3feeea6bf1
+        run: |
+          mkdir "$RUNNER_TEMP/vale"
+          cd "$RUNNER_TEMP/vale"
+          curl --fail --silent --show-error --location --retry 3 --output vale.tar.gz \
+            "https://github.com/vale-cli/vale/releases/download/v$VERSION/vale_${VERSION}_Linux_64-bit.tar.gz"
+          echo "$SHA256  vale.tar.gz" | sha256sum --check
+          tar --extract --file vale.tar.gz vale
+          echo "$RUNNER_TEMP/vale" >> "$GITHUB_PATH"
+
       ## Runs after a failed setup step too, so the comment says that the tests didn't start.
       - name: Check
         if: ${{ !cancelled() }}
