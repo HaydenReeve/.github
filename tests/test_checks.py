@@ -11,7 +11,8 @@ import unittest
 from pathlib import Path
 
 from code_quality import (
-    ACTION, BASE, BROKEN, CLEAN, FAULTY, INSPECT_BASE, INSPECT_HEAD, REPORT, ROOT, SCOPE, PullRequest, expected)
+    BASE, BROKEN, CLEAN, FAULTY, INSPECT_BASE, INSPECT_HEAD, REPORT, SCOPE, pull_request)
+from pull_request import ROOT, expected
 
 EMPTY = '{"runs": [{"results": []}]}'
 # What a build writes when a download fails, and then what it writes when something stops it.
@@ -47,7 +48,7 @@ class ReportTests(unittest.TestCase):
     maxDiff = None
 
     def setUp(self):
-        self.pull = PullRequest(Path(self.enterContext(tempfile.TemporaryDirectory())))
+        self.pull = pull_request(Path(self.enterContext(tempfile.TemporaryDirectory())))
 
     def write(self, side, files, build="", inspection=EMPTY, cleanup=""):
         """Writes one commit's source and its results. A result of `None` is a tool that didn't finish."""
@@ -329,7 +330,7 @@ esac; done
         (folder / "bin").mkdir()
         (folder / "bin" / "dotnet").write_text(self.DOTNET, newline="\n")
         (folder / "bin" / "dotnet").chmod(0o755)
-        pull = PullRequest(folder, "A.sln", folder / "bin")
+        pull = pull_request(folder, "A.sln", folder / "bin")
         pull.merge(*({path: source for path, source in {"A.sln": "", **files}.items() if source is not None}
                      for files in (base, head)))
         return pull
@@ -472,7 +473,7 @@ esac; done
 class RulesTests(unittest.TestCase):
     def test_no_compiler_rule_is_an_error(self):
         """A rule at `error` stops the build. An update that raised one would block every repository that breaks it."""
-        rules = (ACTION / "rules" / ".editorconfig").read_text(encoding="utf-8")
+        rules = (ROOT / "actions" / "code-quality" / "rules" / ".editorconfig").read_text(encoding="utf-8")
         self.assertEqual(re.findall(r"^[^#\n]*[=:]\s*error\b.*", rules, re.MULTILINE | re.IGNORECASE), [])
 
 

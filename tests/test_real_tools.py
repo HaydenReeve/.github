@@ -4,14 +4,15 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from code_quality import BASE, CLEAN, FAULTY, INSPECT_BASE, INSPECT_HEAD, REPORT, SCOPE, PullRequest, expected
+from code_quality import BASE, CLEAN, FAULTY, INSPECT_BASE, INSPECT_HEAD, REPORT, SCOPE, pull_request
+from pull_request import expected
 
 
 class RealToolTests(unittest.TestCase):
     maxDiff = None
 
     def test_the_shared_rules_judge_a_real_pull_request(self):
-        pull = PullRequest(Path(self.enterContext(tempfile.TemporaryDirectory(ignore_cleanup_errors=True))))
+        pull = pull_request(Path(self.enterContext(tempfile.TemporaryDirectory(ignore_cleanup_errors=True))))
         pull.merge(BASE, CLEAN)
         code, log = pull.run(SCOPE, INSPECT_HEAD, INSPECT_BASE, REPORT)
         self.assertEqual(pull.comment, expected("passes"), log)
