@@ -1,14 +1,19 @@
 #Requires -Version 7
-# Leak guard for git hooks. Blocks commits and pushes that carry personal or
-# machine-specific data. Findings print the rule name and location only; the
+# Leak guard for git hooks and CI. Blocks commits and pushes that carry personal
+# or machine-specific data. Findings print the rule name and location only; the
 # matched text is never echoed.
 #
-# Usage (called by the shims in this folder):
+# Usage (the shims in this folder call the first two, and the Leak guard action
+# calls the third):
 #   leakguard.ps1 pre-commit
 #   leakguard.ps1 pre-push <remote name> <remote url>   (ref lines on stdin)
+#   leakguard.ps1 ci <revision range> [<file with the pull request's text>]
+#
+# A CI runner has no denylist, and its user is not a person. So ci mode doesn't
+# need a denylist, and it skips the identity rule.
 
 param(
-    [Parameter(Mandatory)][ValidateSet('pre-commit', 'pre-push')][string]$Mode,
+    [Parameter(Mandatory)][ValidateSet('pre-commit', 'pre-push', 'ci')][string]$Mode,
     [Parameter(ValueFromRemainingArguments)][string[]]$HookArgs
 )
 
@@ -28,7 +33,8 @@ if (-not (Get-Command gitleaks -ErrorAction SilentlyContinue)) {
 }
 
 $denylistPath = git config --type=path leakguard.denylist 2>$null
-if (-not $denylistPath -or -not (Test-Path -LiteralPath $denylistPath -PathType Leaf)) {
+if (($denylistPath -or $Mode -ne 'ci') -and
+    (-not $denylistPath -or -not (Test-Path -LiteralPath $denylistPath -PathType Leaf))) {
     Fail 'denylist is not configured. Set it with: git config --local leakguard.denylist <path>'
 }
 
@@ -40,10 +46,10 @@ if ($allowlistPath -and -not (Test-Path -LiteralPath $allowlistPath -PathType Le
 
 # --- Terms ---------------------------------------------------------------------
 
-$denyTerms = @(Get-Content -LiteralPath $denylistPath -Encoding utf8 |
-    ForEach-Object { $_.Trim() } |
-    Where-Object { $_ -and -not $_.StartsWith('#') } |
-    Select-Object -Unique)
+$denyTerms = @($denylistPath ? (Get-Content -LiteralPath $denylistPath -Encoding utf8 |
+        ForEach-Object { $_.Trim() } |
+        Where-Object { $_ -and -not $_.StartsWith('#') } |
+        Select-Object -Unique) : @())
 
 # Exact strings, longest first, removed from a line before the identity and
 # denylist rules test it.
@@ -67,7 +73,7 @@ if ($userName) {
         if ($word.Length -ge 3) { $identityTerms.Add($word) }
     }
 }
-$identityTerms = @($identityTerms | Select-Object -Unique)
+$identityTerms = @($Mode -eq 'ci' ? @() : ($identityTerms | Select-Object -Unique))
 
 $emailPattern = '[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}'
 $patternRules = [ordered]@{
@@ -119,6 +125,38 @@ function Test-Diff([string[]]$DiffLines, [string]$Prefix) {
 }
 
 $diffOpts = @('-c', 'core.quotePath=false')
+# The empty tree. Git and gitleaks then ignore the repository's .gitattributes,
+# which could otherwise hide a text file from the diff.
+$env:GIT_ATTR_SOURCE = '4b825dc642cb6eb9a060e54bf8d69288fbee4904'
+
+# Scans one commit's added lines and its message. A merge commit counts only
+# what its author changed in the merge, because the merged commits have their own
+# scan. Git can't show that for a merge of three or more branches.
+function Test-Commit([string]$Sha) {
+    $short = $Sha.Substring(0, 7)
+    $merges = @(git rev-parse "$Sha^@").Count -gt 2 ? 'first-parent' : 'remerge'
+    $diff = @(git @diffOpts show --format= -U0 --no-color --no-ext-diff --diff-merges=$merges $Sha)
+    if ($LASTEXITCODE -ne 0) { Fail "git could not read commit $short" }
+    Test-Diff $diff "${short}:"
+    $n = 1
+    foreach ($msgLine in @(git log -1 --format=%B $Sha)) {
+        Test-Line $msgLine "${short}:message:$n"; $n++
+    }
+}
+
+# Adds a finding for each credential, with its location.
+function Test-Credentials([string[]]$ScanArgs) {
+    $report = New-TemporaryFile
+    gitleaks @ScanArgs --redact --no-banner --log-level warn --report-format json --report-path $report
+    $code = $LASTEXITCODE
+    $leaks = @(Get-Content -Raw -LiteralPath $report | ConvertFrom-Json)
+    Remove-Item -LiteralPath $report
+    if ($code -ne 0 -and -not $leaks) { Fail 'gitleaks did not finish' }
+    foreach ($leak in $leaks) {
+        $commit = $leak.Commit ? "$($leak.Commit.Substring(0, 7)):$($leak.File)" : 'text'
+        $findings.Add("credential ${commit}:$($leak.StartLine)")
+    }
+}
 
 # --- Modes -----------------------------------------------------------------------
 
@@ -127,6 +165,19 @@ if ($Mode -eq 'pre-commit') {
     Test-Diff @(git @diffOpts diff --cached -U0 --no-color --no-ext-diff) ''
     gitleaks git --pre-commit --staged --redact --no-banner
     if ($LASTEXITCODE -ne 0) { $findings.Add('credential staged changes (see gitleaks output above)') }
+}
+elseif ($Mode -eq 'ci') {
+    $range, $textFile = $HookArgs
+    $commits = @(git rev-list $range)
+    if ($LASTEXITCODE -ne 0) { Fail "git could not read the range $range" }
+    foreach ($sha in $commits) { Test-Commit $sha }
+    Test-Credentials @('git', "--log-opts=--diff-merges=remerge $range")
+    if ($textFile) {
+        $n = 1
+        foreach ($line in @(Get-Content -LiteralPath $textFile -Encoding utf8)) { Test-Line $line "text:$n"; $n++ }
+        Test-Credentials @('dir', $textFile)
+    }
+    $scope = "$($commits.Count) commit(s)"
 }
 else {
     # pre-push: git passes <remote name> <url>. When pushing straight to a URL
@@ -145,15 +196,10 @@ else {
 
         foreach ($sha in @(git rev-list $localSha @exclude)) {
             $commitCount++
-            $short = $sha.Substring(0, 7)
-            Test-Diff @(git @diffOpts show --format= -U0 --no-color --no-ext-diff --diff-merges=first-parent $sha) "${short}:"
-            $n = 1
-            foreach ($msgLine in @(git log -1 --format=%B $sha)) {
-                Test-Line $msgLine "${short}:message:$n"; $n++
-            }
+            Test-Commit $sha
         }
 
-        $logOpts = (@($localSha) + $exclude) -join ' '
+        $logOpts = (@('--diff-merges=remerge', $localSha) + $exclude) -join ' '
         gitleaks git --redact --no-banner "--log-opts=$logOpts"
         if ($LASTEXITCODE -ne 0) { $findings.Add("credential $($parts[0]) (see gitleaks output above)") }
     }
