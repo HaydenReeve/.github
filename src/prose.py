@@ -1,5 +1,6 @@
 """Runs Vale on the base commit and on the pull request, compares the findings, applies the gate, and writes the
-comment. It works in `prose-quality/` in the runner's temporary folder.
+comment. For an issue, it reads only the title and the description. It works in `prose-quality/` in the runner's
+temporary folder.
 """
 
 import json
@@ -14,12 +15,14 @@ from pathlib import Path
 from checks import (
     RED, Change, Context, Finding, Side, Verdict, badge, badges, blocking, compare, details, finding_lines,
     fix_request, log, parse_suppressions, passed, plural, publish, read, read_moves, run_context,
-    suppression_lines, text, to_read)
+    run_page, suppression_lines, text, to_read)
 from leaks import DEPENDABOT
 
-# A finding in a file of the repository, or in the pull request's title or description.
+# A finding in a file of the repository, or in the title or description of a pull request or an issue.
 FILES, PULL = "files", "pull"
 TITLE, DESCRIPTION = "title.md", "description.md"
+# The authors whose issues the check reads.
+TEAM = ("OWNER", "MEMBER", "COLLABORATOR")
 # These files decide what the check reads, and which rules it applies.
 OWN_FILES = (".vale.ini", ".github/workflows/prose_quality.yml", ".github/actions/prose-quality/",
              # The shared check runs its own copy of these on a pull request to its own repository.
@@ -36,6 +39,8 @@ END = re.compile(r"<!--\s*vale\s+(?:on|[^=<>]+=\s+(?:YES|on))\s*-->")
 # Text in backticks. Vale obeys no marker there, so it's an example.
 CODE_SPAN = re.compile(r"(?<!`)(`+)(?!`).*?(?<!`)\1(?!`)")
 FRONT_MATTER = re.compile(rb"\A\s*(---|\+\+\+)[ \t\r]*\n.*?^\1[ \t\r]*$", re.DOTALL | re.MULTILINE)
+# A first line that Vale reads as the start of front matter.
+OPENING = re.compile(r"\A(\s*)(?:---|\+\+\+|\{)[ \t\r]*$", re.MULTILINE)
 
 
 def without_markers(value: str) -> str:
@@ -43,16 +48,22 @@ def without_markers(value: str) -> str:
     return re.sub(r"(<!--[\s#/*]*)vale\b", r"\1-vale", value)
 
 
-def write_text(out: Path) -> None:
-    """Writes the text that Vale reads from outside the repository. A marker in the title or the description would
-    silence a rule with no diff to show it, so none works there.
+def lint_text(out: Path) -> None:
+    """Runs Vale on the text from outside the repository. A marker in the title or the description would silence a rule
+    with no diff to show it, so none works there.
     """
     pull = json.loads(read(out / "api.json"))
-    texts = {TITLE: pull["title"], DESCRIPTION: pull["body"] or ""}
+    # GitHub shows an opening `---` or `{` in a description as text, and Vale would start front matter there.
+    texts = {TITLE: pull["title"], DESCRIPTION: OPENING.sub(r"\1***", pull["body"] or "")}
     (out / "pull").mkdir(exist_ok=True)
     for name, value in (texts | CANARIES).items():
         value = without_markers(value).replace("\r", "")
         (out / "pull" / name).write_text(value + "\n", encoding="utf-8", newline="\n")
+    # Plainsong judges the structure of a page, which a short description doesn't have.
+    rules = (out / "rules.ini").read_text(encoding="utf-8")
+    (out / "pull.ini").write_text(f"{rules}[{{title,description}}.md]\nBasedOnStyles = House, A11y\n",
+                                  encoding="utf-8", newline="\n")
+    run_vale(out, "pull", "pull.ini", "pull.json")
 
 
 def run_vale(out: Path, folder: str, config: str, result: str) -> None:
@@ -83,18 +94,15 @@ def run_vale(out: Path, folder: str, config: str, result: str) -> None:
         (out / "error").write_text(reason, encoding="utf-8")
         raise SystemExit(f"::error::Vale failed on {folder}. {reason}")
     findings = json.loads(done.stdout)
-    # The repository's `.vale.ini` doesn't apply to the title or the description.
-    advice = "Fix it." if folder == PULL else "Fix it, or exempt the file in .vale.ini."
     for error in unreadable:
         findings.setdefault(error["Path"], []).append({
             "Line": error["Line"], "Check": error["Code"], "Severity": "error", "Match": error["Match"],
-            "Message": f"Vale can't read this front matter: {error['Text']}. {advice}"})
+            "Message": f"Vale can't read this front matter: {error['Text']}. Fix it, or exempt the file in .vale.ini."})
     (out / result).write_text(json.dumps(findings), encoding="utf-8")
 
 
 def lint(out: Path) -> None:
-    write_text(out)
-    run_vale(out, "pull", "pull.ini", "pull.json")
+    lint_text(out)
     for side in ("head", "base"):
         run_vale(out, side, "files.ini", f"{side}.json")
         # A second reading without the markers shows what they hide.
@@ -113,18 +121,24 @@ def read_findings(result: Path, tool: str) -> list[Finding]:
     return sorted(findings, key=lambda finding: (finding.path, finding.line))
 
 
-def read_verdict(out: Path) -> Verdict:
-    """Raises an error when a result is missing or unreadable, or when Vale missed a fault in a canary."""
+def read_text(out: Path) -> list[Finding]:
+    """Gives the findings in the title, then the description. Raises an error when Vale missed a fault in a canary."""
     pull = read_findings(out / "pull.json", PULL)
     for name in CANARIES:
         packages = {finding.rule.split(".")[0] for finding in pull if finding.path == name}
         ours = {"House", "Plainsong"} if name.endswith(".md") else {"House"}
         if not (ours <= packages and packages - {"House", "Plainsong"}):
             raise ValueError(f"Vale missed a known fault in {name}, so some of its rules are missing.")
-    # Dependabot's descriptions quote release notes from other projects.
-    dependabot = json.loads(read(out / "api.json"))["user"]["login"] == DEPENDABOT
-    pull = sorted((finding for finding in pull if finding.path not in CANARIES and not dependabot),
+    return sorted((finding for finding in pull if finding.path not in CANARIES),
                   key=lambda finding: finding.path != TITLE)
+
+
+def read_verdict(out: Path) -> Verdict:
+    """Raises an error when a result is missing or unreadable."""
+    pull = read_text(out)
+    # Dependabot's descriptions quote release notes from other projects.
+    if json.loads(read(out / "api.json"))["user"]["login"] == DEPENDABOT:
+        pull = []
     base, head = (read_findings(out / f"{side}.json", FILES) for side in ("base", "head"))
     base_hidden, head_hidden = (
         list((Counter(read_findings(out / f"{side}-unmarked.json", FILES)) - Counter(seen)).elements())
@@ -214,7 +228,27 @@ def report(out: Path) -> int:
     return 0 if verdict and verdict.passes else 1
 
 
+def issue(out: Path) -> int:
+    """Checks an issue, which has no gate. Leaves a comment only when there is an error or a warning to fix."""
+    # GitHub lets only the author and these people edit an issue, so this covers every editor too.
+    if json.loads(read(out / "api.json"))["author_association"] not in TEAM:
+        print("The check reads only an issue from the owner, a member, or a collaborator.")
+        return 0
+    lint_text(out)
+    findings = read_text(out)
+    log(compare(Side([]), Side(findings), Change()))
+    if found := blocking(findings):
+        # The first line marks the comment, so a later run can find it.
+        (out / "comment.md").write_text("\n".join([
+            "<!-- prose-quality -->", f"### Prose quality: {len(found):,} to fix", "",
+            *finding_lines([placed(finding) for finding in found], run_context("")), "",
+            "<sub>Edit the issue to run the check again. The check removes this comment when nothing is left to fix, "
+            "and also when a run fails. · [The rules](https://github.com/HaydenReeve/.github#prose-rules) · "
+            f"[Workflow run]({run_page()})</sub>", ""]), encoding="utf-8", newline="\n")
+    return 0
+
+
 if __name__ == "__main__":
     sys.stdout.reconfigure(encoding="utf-8")
     folder = Path(os.environ["RUNNER_TEMP"]) / "prose-quality"
-    sys.exit(lint(folder) if sys.argv[1:] == ["lint"] else report(folder))
+    sys.exit({"lint": lint, "issue": issue}.get("".join(sys.argv[1:]), report)(folder))

@@ -1,5 +1,5 @@
 name: Prose quality
-description: Fails a pull request that introduces an error or a warning in its text.
+description: Fails a pull request that introduces an error or a warning in its text. On an issue, only comments.
 
 runs:
   using: composite
@@ -7,6 +7,7 @@ runs:
     ## A pull request's merge commit has the base branch as its first parent. The two then differ only by the pull
     ## request's own changes.
     - name: Find the changes
+      if: github.event_name != 'issues'
       shell: bash
       run: |
         if ! git rev-parse --verify --quiet 'HEAD^2' > /dev/null; then
@@ -27,6 +28,7 @@ runs:
         VERSION: 3.33.1
         SHA256: 72ea3b5b3fd73a06c036e30327feba0d0f90b76bb0921164be389f3feeea6bf1
       run: |
+        mkdir -p "$RUNNER_TEMP/prose-quality"
         cd "$RUNNER_TEMP/prose-quality"
         curl --fail --silent --show-error --location --retry 3 --output vale.tar.gz \
           "https://github.com/vale-cli/vale/releases/download/v$VERSION/vale_${VERSION}_Linux_64-bit.tar.gz"
@@ -50,6 +52,7 @@ runs:
     ## Vale runs from the root of each side, because a section of `.vale.ini` matches paths from there. Both sides use
     ## the pull request's sections, so a change to them never makes an old finding new.
     - name: Lint
+      if: github.event_name != 'issues'
       shell: bash
       env:
         GH_TOKEN: ${{ github.token }}
@@ -59,8 +62,6 @@ runs:
         export PATH="$out:$PATH"
         ## The event holds the title and the description from when it happened, and a second run of the job keeps it.
         gh api "repos/$GITHUB_REPOSITORY/pulls/$PULL" > "$out/api.json"
-        ## Plainsong judges the structure of a page, which a short description doesn't have.
-        { cat "$out/rules.ini"; printf '[{title,description}.md]\nBasedOnStyles = House, A11y\n'; } > "$out/pull.ini"
         git worktree add --quiet --detach "$out/head" HEAD
         git worktree add --quiet --detach "$out/base" 'HEAD^1'
         ## The repository's own sections go last, so they win. The lines above its first section stay out, because they
@@ -74,7 +75,7 @@ runs:
     ## Applies the gate. It runs after any failed step too, so the comment never shows an older result.
     - name: Report
       id: report
-      if: ${{ !cancelled() }}
+      if: ${{ !cancelled() && github.event_name != 'issues' }}
       shell: bash
       run: python3 "$GITHUB_ACTION_PATH/../../src/prose.py"
 
@@ -88,3 +89,37 @@ runs:
         header: prose-quality
         path: ${{ steps.report.outputs.comment != 'false' && format('{0}/prose-quality/comment.md', runner.temp) || '' }}
         delete: ${{ steps.report.outputs.comment == 'false' }}
+
+    ## The event holds the text from when it happened, and a second run of the job keeps it.
+    - name: Check the issue
+      if: github.event_name == 'issues'
+      shell: bash
+      env:
+        GH_TOKEN: ${{ github.token }}
+        ISSUE: ${{ github.event.issue.number }}
+      run: |
+        out="$RUNNER_TEMP/prose-quality"
+        export PATH="$out:$PATH"
+        gh api "repos/$GITHUB_REPOSITORY/issues/$ISSUE" > "$out/api.json"
+        python3 "$GITHUB_ACTION_PATH/../../src/prose.py" issue
+
+    ## This removes the comment when nothing is left to fix. It does the same after a failed step, because the comment
+    ## could then describe older text.
+    - name: Comment on the issue
+      if: ${{ !cancelled() && github.event_name == 'issues' }}
+      shell: bash
+      env:
+        GH_TOKEN: ${{ github.token }}
+        ISSUE: ${{ github.event.issue.number }}
+      run: |
+        comment="$RUNNER_TEMP/prose-quality/comment.md"
+        issues="repos/$GITHUB_REPOSITORY/issues"
+        old="$(gh api --paginate "$issues/$ISSUE/comments?per_page=100" --jq '.[]
+          | select(.user.login == "github-actions[bot]" and (.body | startswith("<!-- prose-quality -->"))) | .id')"
+        if [ -f "$comment" ] && [ -n "$old" ]; then
+          gh api --silent --method PATCH "$issues/comments/$old" --field "body=@$comment"
+        elif [ -f "$comment" ]; then
+          gh api --silent "$issues/$ISSUE/comments" --field "body=@$comment"
+        elif [ -n "$old" ]; then
+          gh api --silent --method DELETE "$issues/comments/$old"
+        fi

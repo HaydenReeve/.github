@@ -270,13 +270,30 @@ runs:
 
 Copy [`.github/workflows/prose_quality.yml`](.github/workflows/prose_quality.yml) and change its last line to `uses: ./.github/actions/prose-quality`. In `.github/dependabot.yml`, add `/.github/actions/prose-quality` to the `directories` list. If the repository has no `dependabot.yml`, first set up the update files and auto-merge as [Code quality](#code-quality) describes. After you merge the workflow, add `Prose quality` to the repository's `required_checks` in `rulesets/repositories.json`, and [apply the rules](#apply-the-rules).
 
+### Comment on issues
+
+The same action comments on an issue when its title or description breaks a rule, and lists what to fix. Each edit updates that one comment, or removes it once the text is clean.
+
+| Issue | Outcome |
+| --- | --- |
+| An error or a warning in the title or the description | One comment, and the run still passes |
+| Only suggestions, or nothing to fix | No comment |
+| An issue from anyone but the owner, a member, or a collaborator | Not read |
+| A download that fails | The run fails and removes any older comment, because the text may have changed since |
+
+The check reads only the issues that the repository's own people open, including through an agent that uses their account. The prose rules are for all the text that these repositories publish, so leaving out a stranger's report is a choice, made to welcome the report. The check doesn't read an issue that a bot opens under its own name either.
+
+Put a quote or a pasted log that must keep its wording in a code block, which the check doesn't read.
+
+To use it, first set up the action file as [Use it](#use-it-3) describes. Then copy [`.github/workflows/issue_prose.yml`](.github/workflows/issue_prose.yml) and change its last line to `uses: ./.github/actions/prose-quality`. The workflow runs once it's on the default branch.
+
 ### Limits
 
 Some text that breaks a rule can still pass, and some old text can block.
 
 - The check pairs findings by file, rule, and flagged text, and it ignores line numbers. A pull request can fix one finding and add another with the same rule and text in the same file, and the check then passes it. A rule about long sentences flags only the first word, so a swap of two long sentences that both start with "The" passes.
 - When a pull request edits the flagged text of an old finding, the finding counts as new. So does a finding that moves to another file, unless Git reads the move as a rename of the whole file.
-- It reads comments only in the file types that [Prose rules](#prose-rules) lists. It doesn't read text in JSON or YAML files, comments in PowerShell files, commit messages, or issues.
+- It reads comments only in the file types that [Prose rules](#prose-rules) lists. It doesn't read text in JSON or YAML files, comments in PowerShell files, commit messages, or replies to an issue or a pull request.
 - Text that a pull request adds to a file that `.vale.ini` already exempts passes, and the comment doesn't list it.
 - When a pull request mends front matter that Vale couldn't read, an old fault inside it counts as new.
 - It counts the words of a reason, and can't tell a good one from a bad one. The comment lists each reason for you to judge.
@@ -339,7 +356,7 @@ python -m unittest discover -s tests
 
 `test_real_tools.py` takes a few minutes, because it builds a small solution and runs the JetBrains tools on it. For a quick run while you work, add `-p test_checks.py`.
 
-`test_prose.py` and the `House` tests need Vale 3.33.1 or later. The `House` tests install the package with `vale sync`, then run it on short samples.
+`test_prose.py` and the `House` tests need Vale 3.33.1 or later, and `test_prose.py` also needs the [GitHub CLI](https://cli.github.com). The `House` tests install the package with `vale sync`, then run it on short samples.
 
 ```sh
 cd vale/tests
@@ -356,14 +373,14 @@ The repository's leak guard blocks commits and pushes that contain personal or m
 - `actions/code-quality/` holds the action, the script that runs the tools, and the .NET rules. Repositories call the action by this path, so it stays here.
 - `actions/unit-tests/` holds the action that runs a repository's unit tests.
 - `actions/leak-guard/` holds the action that runs the leak guard on a pull request.
-- `actions/prose-quality/` holds the action that runs Vale on a pull request.
+- `actions/prose-quality/` holds the action that runs Vale on a pull request or an issue.
 - `rulesets/` holds the rules for every repository, and `src/rulesets.py` reports and applies them.
 - `src/` also holds a Python module for each check, which applies its gate and writes its comment.
 - `tests/` holds the tests of the checks. `tests/comments/` holds the comments they expect, and `tests/recorded/` holds real output from the .NET tools.
 - `vale/House/` holds the Vale package. Its folder and the released zip are both named `House`.
 - `vale/tests/` holds the tests of the package.
 - `.githooks/` holds the leak guard's script, its credential rules, and the git hooks.
-- `.github/workflows/` holds the test workflows, the leak guard and prose quality workflows, and the release. A ruleset requires the `Unit tests` job by that name.
+- `.github/workflows/` holds the test workflows, the leak guard, prose quality, and issue prose workflows, and the release. A ruleset requires the `Unit tests` job by that name.
 
 ## Licence
 

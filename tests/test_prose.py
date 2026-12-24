@@ -1,11 +1,15 @@
-"""Runs the prose quality action's steps on made-up pull requests, with Vale and the rules in `vale/House`."""
+"""Runs the prose quality action's steps on made-up pull requests and issues, with Vale and the rules in `vale/House`.
+"""
 
 import json
 import re
 import shutil
 import tempfile
+import threading
 import unittest
+from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
+from urllib.parse import parse_qs, urlsplit
 
 from pull_request import PullRequest, expected
 
@@ -18,18 +22,21 @@ COLOUR, LEVERAGE, CARRY = "The color is new.", "You can leverage the tool.", "Th
 BROKEN = "---\ndescription: Use this: it helps.\n---\n\n"
 SOMEONE, DEPENDABOT = "someone", "dependabot[bot]"
 PIN = ".github/actions/prose-quality/action.yml"
+CHECK_ISSUE, COMMENT_ISSUE = "Check the issue", "Comment on the issue"
+BOT, MARK = "github-actions[bot]", "<!-- prose-quality -->"
+
+
+def setUpModule():
+    """Downloads the rules once, because each test uses the same ones."""
+    rules = PullRequest(Path(unittest.enterModuleContext(tempfile.TemporaryDirectory())), "prose-quality")
+    code, log = rules.run(RULES)
+    if code:
+        raise RuntimeError(log)
+    ProseTests.rules = IssueTests.rules = rules
 
 
 class ProseTests(unittest.TestCase):
     maxDiff = None
-
-    @classmethod
-    def setUpClass(cls):
-        """Downloads the rules once, because each test uses the same ones."""
-        cls.rules = PullRequest(Path(cls.enterClassContext(tempfile.TemporaryDirectory())), "prose-quality")
-        code, log = cls.rules.run(RULES)
-        if code:
-            raise RuntimeError(log)
 
     def open(self, base, head, title="Added a page", body="It adds a page.", author=SOMEONE):
         """Opens a pull request that turns one set of files into another. A stand-in for `gh` gives its text."""
@@ -147,10 +154,9 @@ class ProseTests(unittest.TestCase):
         code, new, comment = self.check({}, {"page.md": BROKEN + COLOUR})
         self.assertEqual((code, new), (1, ["page.md:1 E201", "page.md:5 House.Spelling"]))
         self.assertIn("mapping values are not allowed in this context. Fix it, or exempt the file", comment)
-        # A repository can't exempt its description.
-        _, new, comment = self.check({}, {}, body=BROKEN + "Text.")
-        self.assertEqual(new, ["description.md:1 E201"])
-        self.assertTrue("Fix it." in comment and "exempt the file" not in comment, comment)
+        # GitHub shows a description's front matter as text, so an opening line is only a rule there.
+        code, new, _ = self.check({}, {}, body=f"---\n\nThe new page.\n\n---\n\n{COLOUR}")
+        self.assertEqual((code, new), (1, ["description.md:7 House.Spelling"]), self.log)
 
     def test_new_text_in_front_matter_that_vale_cannot_read_blocks(self):
         page = f"{BROKEN}One.\n"
@@ -205,6 +211,115 @@ class ProseTests(unittest.TestCase):
             pull = self.open(page, {**page, ".vale.ini": "[*.md]\nBasedOnStyles = Missing\n"})
             unfinished(pull)
             self.assertRegex(pull.comment, "Vale's error: .*Missing")
+
+
+class GitHub(BaseHTTPRequestHandler):
+    """Stands in for GitHub's API on one issue. The real `gh` talks to it."""
+
+    def do_GET(self):
+        url = urlsplit(self.path)
+        if url.path == "/repos/o/r/issues/7":
+            return self.answer(self.server.issue)
+        query = {name: int(values[0]) for name, values in parse_qs(url.query).items()}
+        size, page = query.get("per_page", 30), query.get("page", 1)
+        comments = list(self.server.comments.values())
+        more = f'<http://{url.netloc}{url.path}?per_page={size}&page={page + 1}>; rel="next"'
+        self.answer(comments[size * (page - 1):size * page], more if len(comments) > size * page else "")
+
+    def do_POST(self):
+        self.server.add(BOT, self.body())
+        self.answer({})
+
+    def do_PATCH(self):
+        self.server.comments[int(self.path.split("/")[-1])]["body"] = self.body()
+        self.answer({})
+
+    def do_DELETE(self):
+        del self.server.comments[int(self.path.split("/")[-1])]
+        self.answer({})
+
+    def body(self):
+        return json.loads(self.rfile.read(int(self.headers["Content-Length"])))["body"]
+
+    def answer(self, value, link=""):
+        self.send_response(200)
+        self.send_header("Content-Type", "application/json")
+        self.send_header("Link", link)
+        self.end_headers()
+        self.wfile.write(json.dumps(value).encode())
+
+    def log_message(self, *_):
+        pass
+
+
+class IssueTests(unittest.TestCase):
+    maxDiff = None
+
+    def setUp(self):
+        self.github = self.enterContext(HTTPServer(("127.0.0.1", 0), GitHub))
+        self.github.comments = {}
+        self.github.add = lambda login, body: self.github.comments.update(
+            {(number := len(self.github.comments) + 1): {"id": number, "user": {"login": login}, "body": body}})
+        threading.Thread(target=self.github.serve_forever, daemon=True).start()
+        self.addCleanup(self.github.shutdown)
+
+    def save(self, title="Add a page", body="A page is missing.", author="OWNER", rules=True):
+        """Opens or edits the issue. Gives the exit code of the check, and the comments by their number."""
+        self.github.issue = {"title": title, "body": body, "author_association": author}
+        folder = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        # `gh` uses plain HTTP for this host, so it accepts a proxy that answers for GitHub.
+        run = PullRequest(folder, "prose-quality", ISSUE="7", GH_HOST="github.localhost", GH_TOKEN="made-up",
+                          HTTP_PROXY=f"http://127.0.0.1:{self.github.server_port}")
+        if rules:
+            shutil.copy(self.rules.out / "rules.ini", run.out)
+        checked, self.log = run.run(CHECK_ISSUE)
+        # The runner starts this step after a failure too.
+        commented, log = run.run(COMMENT_ISSUE)
+        self.assertEqual(commented, 0, log)
+        return checked, {number: comment["body"] for number, comment in self.github.comments.items()}
+
+    def test_one_comment_follows_the_text_until_it_is_clean(self):
+        # Someone else's copy of the comment, in a thread longer than one page of the API.
+        for _ in range(100):
+            self.github.add(SOMEONE, f"{MARK}\nA reply.")
+        thread = {number: f"{MARK}\nA reply." for number in range(1, 101)}
+        self.assertEqual(self.save("Change the color of `$(exit 1)`", f"First line.\n\n{LEVERAGE}\n\n{CARRY}\n"),
+                         (0, thread | {101: expected("issue_fails")}), self.log)
+        code, comments = self.save(body=COLOUR)
+        self.assertEqual((code, list(comments)), (0, [*thread, 101]))
+        self.assertIn("1 to fix", comments[101])
+        self.assertNotIn("leverage", comments[101])
+        self.assertEqual(self.save(body=None), (0, thread))
+
+    def test_a_suggestion_alone_gets_no_comment(self):
+        self.assertEqual(self.save(body=CARRY), (0, {}))
+        self.assertIn("new suggestion: description.md:1", self.log)
+
+    def test_text_that_opens_like_front_matter_is_read_as_text(self):
+        for start, end in (("---", "---"), ("\n+++ ", "+++"), ("{", "}")):
+            with self.subTest(start=start):
+                self.assertEqual(self.save(body=f"{start}\n\nThe page is missing.\n\n{end}\n\nAdd it."), (0, {}))
+                code, comments = self.save(body=f"{start}\r\n\r\n{COLOUR}\r\n\r\n{end}\r\n\r\nAdd it.")
+                self.assertEqual((code, len(comments)), (0, 1), self.log)
+                self.assertRegex(*comments.values(), "1 to fix(.|\n)*House.Spelling")
+                self.save()
+
+    def test_a_quote_in_a_code_block_gets_no_comment(self):
+        self.assertEqual(self.save(body=f"The build says:\n\n```text\n{COLOUR} {LEVERAGE}\n```"), (0, {}))
+
+    def test_only_the_owner_and_collaborators_get_a_comment(self):
+        for author in ("NONE", "CONTRIBUTOR", "FIRST_TIME_CONTRIBUTOR"):
+            self.assertEqual(self.save(body=COLOUR, author=author), (0, {}), author)
+        self.assertEqual(len(self.save(body=COLOUR, author="COLLABORATOR")[1]), 1)
+
+    def test_no_marker_silences_a_rule(self):
+        self.assertEqual(len(self.save(body=f"{OFF} <!-- Quoted from the notes. -->\n\n{COLOUR}")[1]), 1)
+
+    def test_a_check_that_cannot_finish_fails_and_leaves_no_comment(self):
+        self.assertEqual(len(self.save(body=COLOUR)[1]), 1)
+        code, comments = self.save(rules=False)
+        self.assertNotEqual(code, 0)
+        self.assertEqual(comments, {})
 
 
 if __name__ == "__main__":
