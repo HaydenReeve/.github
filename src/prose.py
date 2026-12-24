@@ -53,7 +53,7 @@ def lint_text(out: Path) -> None:
     with no diff to show it, so none works there.
     """
     pull = json.loads(read(out / "api.json"))
-    # GitHub reads no front matter in a description, so an opening `---` or `{` is part of its text.
+    # GitHub shows an opening `---` or `{` in a description as text, and Vale would start front matter there.
     texts = {TITLE: pull["title"], DESCRIPTION: OPENING.sub(r"\1***", pull["body"] or "")}
     (out / "pull").mkdir(exist_ok=True)
     for name, value in (texts | CANARIES).items():
