@@ -39,6 +39,13 @@ runs:
       with:
         dotnet-version: 10.0.x
 
+    ## The setup step tells GitHub to show every compiler warning on the run's page, old ones included. The report
+    ## covers only the new ones.
+    - name: Keep old warnings off the run's page
+      if: steps.scope.outputs.run == 'true'
+      shell: bash
+      run: echo "::remove-matcher owner=csc::"
+
     ## A failed side doesn't stop the job, because the Report step decides the result.
     - name: Inspect the pull request
       if: steps.scope.outputs.run == 'true'
@@ -67,12 +74,13 @@ runs:
       run: python3 "$GITHUB_ACTION_PATH/../../src/checks.py"
 
     ## GitHub gives a pull request from a fork a read-only token. Its report appears only in the job summary.
-    ## With nothing to check, this removes the comment that an earlier push left.
+    ## With nothing to check, this removes the comment that an earlier push left. It then has no report to read, and a
+    ## path to a missing file would show a warning on the run's page.
     - name: Comment
       if: ${{ !cancelled() && github.event.pull_request.head.repo.full_name == github.repository }}
       continue-on-error: true
       uses: marocchino/sticky-pull-request-comment@c3e6139e1aa911ef0265c0fbefdcf036f68acdfe # v4.0.2
       with:
         header: code-quality
-        path: ${{ runner.temp }}/code-quality/comment.md
+        path: ${{ steps.scope.outputs.run != 'false' && format('{0}/code-quality/comment.md', runner.temp) || '' }}
         delete: ${{ steps.scope.outputs.run == 'false' }}
