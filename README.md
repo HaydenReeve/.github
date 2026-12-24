@@ -78,7 +78,8 @@ It reads every commit of the pull request with its message and the names of its 
 | A credential with a `gitleaks:allow` comment, or beside a `.gitleaks.toml` or `.gitleaksignore` file | Fails |
 | A leak that a later commit deletes | Fails |
 | A leak in a commit that is already on the base branch | Passes, and the comment lists it |
-| A leak in a pull request that Dependabot opened | Passes, and the comment lists it |
+| A leak that Dependabot wrote in its own pull request | Passes, and the comment lists it |
+| A leak that anyone else commits to a Dependabot branch | Fails |
 | A scan that doesn't finish | Fails |
 
 Each run posts one comment, and later runs update it. A pull request from a fork has its report only in the job summary. The comment names the rule and the place of each leak, never the text, and explains how to purge it. A file whose name contains a leak appears as its number in the commit.
@@ -108,6 +109,7 @@ Copy [`.github/workflows/leak_guard.yml`](.github/workflows/leak_guard.yml) and 
 - It doesn't read a commit's author name or email address, the name of the branch, or a file that Git calls binary. Git calls a UTF-16 file binary.
 - It doesn't read issues, comments, reviews, or release notes.
 - The credential rule skips files that `gitleaks` expects to be safe, such as an SVG image, an npm lock file, or any file named `.gitleaks.toml`. It also skips the files of a merge of three or more branches. The other rules read both.
+- The check recognises Dependabot's commits by their author and committer addresses. Anyone who can push to a Dependabot branch can fake those.
 - A pull request can change the workflow that runs the check, or the version it calls. A pull request to this repository can also change the guard itself. The diff shows it to the reviewer.
 - A second run of an old job reads the title and the description from the time of that job.
 

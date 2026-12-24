@@ -231,6 +231,34 @@ class PullRequestTests(RepositoryTest):
         self.assert_lists(
             comment, "- **1 user profile path**", f"  - Commit <code>{old}</code>, <code>old.txt:1</code>")
 
+    def test_only_dependabot_may_leak_on_its_branch(self):
+        """A bump quotes release notes, which hold other people's addresses."""
+        dependabot = {"GIT_AUTHOR_NAME": DEPENDABOT, "GIT_COMMITTER_NAME": "GitHub",
+                      "GIT_AUTHOR_EMAIL": "49699333+dependabot[bot]@users.noreply.github.com",
+                      "GIT_COMMITTER_EMAIL": "noreply@github.com"}
+        person = self.env
+        self.env = person | dependabot
+        bump = self.commit(f"Bump a check\n\nThanks to {EMAIL}", {"a.txt": "two\n"})
+        self.env = person
+        passes, comment = self.check("Bump a check", EMAIL, DEPENDABOT)
+        self.assertTrue(passes, comment)
+        self.assertIn("## ✅ Leak guard passes: 2 findings in a Dependabot update", comment)
+        # Another author's pull request can't carry the same commit past the check.
+        self.assertFalse(self.report("someone")[0])
+
+        fix = self.commit("Fixed the update", {"key.txt": f"{TOKEN}\n"})
+        passes, comment = self.check("Bump a check", EMAIL, DEPENDABOT)
+        self.assertFalse(passes)
+        self.assertIn("## ❌ Leak guard fails: 1 to purge", comment)
+        self.assert_lists(
+            comment, "- ❌ **1 credential**", f"  - Commit <code>{fix}</code>, <code>key.txt:1</code>",
+            "- **2 email addresses**", f"  - Commit <code>{bump}</code>, line 3 of its message",
+            "  - Line 1 of the description")
+
+        self.git("reset", "-q", "--hard", bump)
+        self.git("commit", "-q", "--amend", "--no-edit")
+        self.assertFalse(self.check("Bump a check", "", DEPENDABOT)[0])
+
     def test_a_scan_that_does_not_finish_fails(self):
         self.commit("Added a page", {"page.md": "one\n"})
         self.break_gitleaks()
@@ -294,7 +322,7 @@ class ScanTests(RepositoryTest):
 class CommentTests(unittest.TestCase):
     @staticmethod
     def comment(*leaks):
-        return markdown(Scan(list(leaks), 2), Scan([], 2), "someone", "main", RUN)[1]
+        return markdown(Scan(list(leaks), 2), Scan([], 2), set(), "main", RUN)[1]
 
     def test_the_purge_covers_only_where_the_leak_is(self):
         title, description, commit = (self.comment(leak) for leak in (
