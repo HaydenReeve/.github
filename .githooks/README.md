@@ -15,7 +15,7 @@ Each finding prints only its rule and location. A `credential` finding names the
 
 ## Setup
 
-The guard needs PowerShell 7 (`pwsh`) and `gitleaks` on `PATH`. While `gitleaks` or the denylist is missing, it blocks every commit and push.
+The guard needs PowerShell 7 (`pwsh`), Git 2.41 or later, and `gitleaks` on `PATH`. While `gitleaks` or the denylist is missing, it blocks every commit and push.
 
 Run these once in each clone.
 

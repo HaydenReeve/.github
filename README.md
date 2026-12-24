@@ -47,6 +47,48 @@ Commit each project's `packages.lock.json` if it has one. The build restores in 
 - A `global.json` file must allow the .NET 10 SDK, because an older one can't install the JetBrains tools.
 - In a repository with several solutions, a pull request that renames the checked one compares it with the first solution on the base branch.
 
+## Leak guard
+
+`actions/leak-guard` fails a pull request that contains a leak: a user profile path, a drive path, an email address, or a credential. An email address that contains `noreply` passes. It runs `.githooks/leakguard.ps1`, the same script as the [local hooks](.githooks/README.md). The hooks stop a leak before it leaves your machine. The check catches one from a clone where the hooks didn't run.
+
+It reads every commit of the pull request with its message, then the pull request's title and description. GitHub keeps every pushed commit, so a leak that a later commit deletes still fails. The pull request passes after you rewrite the branch without the leak.
+
+| Result | Outcome |
+| --- | --- |
+| A leak in a commit, its message, the title, or the description | Fails |
+| A leak that a later commit deletes | Fails |
+| A leak in a commit that is already on the base branch | Passes, and the comment lists it |
+| A leak in a pull request that Dependabot opened | Passes, and the comment lists it |
+| A scan that doesn't finish | Fails |
+
+Each run posts one comment, and later runs update it. A pull request from a fork has its report only in the job summary. The comment names the rule and the place of each leak, never the text, and explains how to purge it.
+
+### Use it
+
+Create `.github/actions/leak-guard/action.yml`, with the newest tag of this repository as the version.
+
+```yaml
+name: Leak guard
+description: Runs the shared check on this repository. The version appears only here.
+
+runs:
+  using: composite
+  steps:
+    - uses: HaydenReeve/.github/actions/leak-guard@<version>
+```
+
+Copy [`.github/workflows/leak_guard.yml`](.github/workflows/leak_guard.yml) and change its last line to `uses: ./.github/actions/leak-guard`. Then add a ruleset that requires the `Leak guard` check.
+
+### Limits
+
+- A pass after a rewrite doesn't mean that the leak is gone. GitHub keeps the old commits, and its support team removes only sensitive data that you can't revoke.
+- The check doesn't know any private name, because a public check can't hold the list of them. Only the local hooks apply the `identity` and `denylist` rules.
+- It doesn't search for a credential in a commit message, or in a merge of three or more branches. The other rules do search both.
+- It doesn't read a commit's author name or email address, the name of a file, or a file that Git calls binary. Git calls a UTF-16 file binary.
+- A rule can match text that isn't a leak, such as the SSH address of a Git remote, or a web route with a user's name. The hooks apply the same rules, so they block it before the first commit.
+- A pull request can silence the credential rule with a `.gitleaks.toml` file, a `.gitleaksignore` file, or a `gitleaks:allow` comment. The diff shows it to the reviewer.
+- A second run of an old job reads the title and the description from the time of that job.
+
 ## Prose rules
 
 `vale/House` is a [Vale](https://vale.sh) package that checks Markdown and code comments.
@@ -93,7 +135,7 @@ Put an identifier in backticks to exempt it, such as `` `color` ``. That works i
 
 ## Development
 
-Run the tests from the repository root, in Git Bash on Windows. They need Git and Python 3.11 or later.
+Run the tests from the repository root, in Git Bash on Windows. They need Git, PowerShell 7, and Python 3.11 or later.
 
 ```sh
 python -m unittest discover -s tests
@@ -114,12 +156,13 @@ The repository's leak guard blocks commits and pushes that contain personal or m
 ## Layout
 
 - `actions/code-quality/` holds the action, the script that runs the tools, and the .NET rules. Repositories call the action by this path, so it stays here.
-- `src/` holds the Python module that pairs the findings, applies the gate, and writes the comment.
-- `tests/` holds the unit tests of the module and of the script that runs the tools.
+- `actions/leak-guard/` holds the action that runs the leak guard on a pull request.
+- `src/` holds a Python module for each check, which applies its gate and writes its comment.
+- `tests/` holds the unit tests of the modules and of the scripts that run the tools.
 - `vale/House/` holds the Vale package. Its folder and the released zip are both named `House`.
 - `vale/tests/` holds the tests of the package.
-- `.githooks/` holds the leak guard's git hooks.
-- `.github/workflows/` holds the test workflows and the release.
+- `.githooks/` holds the leak guard's script and git hooks.
+- `.github/workflows/` holds the test workflows, the leak guard workflow, and the release.
 
 ## Licence
 
