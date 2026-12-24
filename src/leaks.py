@@ -151,7 +151,7 @@ def markdown(new: Scan | None, old: Scan | None, exempt: set[str], base: str, ru
         "- Text that Dependabot wrote passes. A commit that anyone else adds to its branch must be clean.",
         "- It can't find a private name, because a public check can't hold the list of them. The [local "
         "hooks](https://github.com/HaydenReeve/.github/tree/main/.githooks) check those before each commit and push.",
-        "- It names the rule and the place of each leak, and never the text.",
+        "- It names the rule and the place of each leak, and never the text that matched.",
         "- Its script and rules are in [`HaydenReeve/.github`](https://github.com/HaydenReeve/.github)."])
     lines += [f"<sub>Checked {plural(new.commits if new else 0, 'commit')} · [Workflow run]({run})</sub>", ""]
     return finished and not leaks, "\n".join(lines)

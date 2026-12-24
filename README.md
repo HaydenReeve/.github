@@ -82,7 +82,7 @@ It reads every commit of the pull request with its message and the names of its 
 | A leak that anyone else commits to a Dependabot branch | Fails |
 | A scan that doesn't finish | Fails |
 
-Each run posts one comment, and later runs update it. A pull request from a fork has its report only in the job summary. The comment names the rule and the place of each leak, never the text, and explains how to purge it. A file whose name contains a leak appears as its number in the commit.
+Each run posts one comment, and later runs update it. A pull request from a fork has its report only in the job summary. The comment names the rule and the place of each leak, never the text that matched, and explains how to purge it. A file whose name contains a leak appears as its number in the commit.
 
 A rule can match text that isn't a leak, such as the SSH address of a Git remote, or a web route with a user's name. Reword the text.
 
@@ -112,6 +112,7 @@ Copy [`.github/workflows/leak_guard.yml`](.github/workflows/leak_guard.yml) and 
 - In a file's name, it finds a user profile path only at the root of the repository, such as `home/<user>/notes.txt`. The same folders deeper in the repository pass.
 - It doesn't read issues, comments, reviews, or release notes.
 - The credential rule skips files that `gitleaks` expects to be safe, such as an SVG image, an npm lock file, or any file with `gitleaks.toml` in its path, including the shared one. It also skips the files of a merge of three or more branches. The other rules read both. A match that looks like a placeholder to `gitleaks` passes, such as an AWS key that ends in `EXAMPLE`.
+- Some types of credential pass when other text touches them. In a file's name, a commit message, the title, or the description, that text is a `-` or `_`, as in `<key>-old.txt`, or anything after a key that contains dots, such as a SendGrid key. Inside a file, it's most punctuation. When a file's name passes this way, a leak inside that file makes the comment and the job log show the name.
 - The check recognises Dependabot's commits by their author and committer addresses. Anyone who can push to a Dependabot branch can fake those.
 - A pull request can change the workflow that runs the check, or the version it calls. A pull request to this repository can also change the guard itself. The diff shows it to the reviewer.
 - A second run of an old job reads the title and the description from the time of that job.

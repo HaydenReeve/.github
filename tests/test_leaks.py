@@ -27,10 +27,12 @@ WINDOWS_PROFILE = "C:" + "\\Users\\someone\\notes"
 DRIVE = "D:" + "\\work"
 EMAIL = "someone" + "@example.com"
 TOKEN = "gh" + "p_x8Kd92LmQp4Rt7Vw1Yz6Bn3Hc5Jf0Gs2Aq9E"
+# Unlike the token above, gitleaks finds this one only before a space, a quote, or the end of a line.
+SPACED_TOKEN = "np" + "m_k3v9x2m7q4w8r1t6y5u0p3a7s2d9f4g8h1j6"
 TERM = "Zanzibarkley"
 USER, MACHINE, NAME, ADDRESS = "wrenlogin", "WRENBOX-77", "Wren Okonkwo", "wren@okonkwo" + ".example"
 HANDLE = "WrenOkonkwo"
-PRIVATE = (PROFILE, WINDOWS_PROFILE, DRIVE, EMAIL, TOKEN, TERM, USER, MACHINE, *NAME.split(), ADDRESS)
+PRIVATE = (PROFILE, WINDOWS_PROFILE, DRIVE, EMAIL, TOKEN, SPACED_TOKEN, TERM, USER, MACHINE, *NAME.split(), ADDRESS)
 # Each of these once switched the credential rule off.
 SILENCERS = {".gitleaks.toml": "", ".gitleaksignore": "key.txt:github-pat:1\n"}
 SILENCED_TOKEN = f"{TOKEN} # gitleaks:allow\n"
@@ -116,7 +118,7 @@ class HookTests(RepositoryTest):
             "a.txt": "\n".join((TERM.upper(), PROFILE, DRIVE, EMAIL, USER, MACHINE.lower(), NAME.split()[1], ADDRESS,
                                 f"{HANDLE} Okonkwo")),
             "key.txt": SILENCED_TOKEN, **SILENCERS, f"{TERM}/empty.txt": "", f"{TERM}/plan b.txt": f"one\n{DRIVE}\n",
-            f"mail/{EMAIL}": "", f"{TOKEN}.txt": f"{DRIVE}\n", f"{PROFILE[1:]}/b.txt": "",
+            f"mail/{EMAIL}": "", f"{SPACED_TOKEN}.txt": f"{DRIVE}\n", f"{PROFILE[1:]}/b.txt": "",
             "old.txt": None, f"to {TERM.lower()}.txt": "a file to rename\n"})
         # Windows can't have this file on disk, but a commit from another system can hold it.
         blob = self.git("rev-parse", ":key.txt")
@@ -127,8 +129,8 @@ class HookTests(RepositoryTest):
             "identity a.txt:6", "identity a.txt:7", "email a.txt:8", "identity a.txt:8", "identity a.txt:9",
             "credential key.txt:1",
             # The names in Git's order: the two silencers, the folder's two files, `a.txt`, and so on.
-            "denylist file name:3", "denylist file name:4", "drive-path file 4:2", "credential file name:6",
-            "drive-path file 6:1", "profile-path file name:7", "email file name:9", "denylist file name:10",
+            "denylist file name:3", "denylist file name:4", "drive-path file 4:2", "profile-path file name:6",
+            "email file name:8", "credential file name:9", "drive-path file 9:1", "denylist file name:10",
             "drive-path file name:11", "credential file 11:1")
         self.assert_nothing_private(run.stdout)
         # Git gives the hook another index when the commit names its files.
@@ -139,7 +141,7 @@ class HookTests(RepositoryTest):
     def test_refuses_a_push_with_a_leak(self):
         first = self.commit(f"Added files\n\nFor {TERM}", {
             "key.txt": SILENCED_TOKEN, **SILENCERS, f"{TERM}.txt": "", f"z{TOKEN}.txt": "one\n"})
-        second = self.commit(f"Changed the files\n\n{TOKEN}", {
+        second = self.commit(f"Changed the files\n\nUses {SPACED_TOKEN}.", {
             "key.txt": None, f"{TERM}.txt": None, f"z{TOKEN}.txt": f"{DRIVE}\n"})
         run = self.run_git("push", "origin", f"HEAD:refs/heads/wren/{TERM.lower()}")
         self.assert_refused(

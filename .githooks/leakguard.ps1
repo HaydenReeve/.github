@@ -228,11 +228,14 @@ function Test-TextCredentials {
     # Gitleaks skips a file whose first 100,000 bytes look like a program or a
     # document. Text that starts with MZ does, so the file starts with blank lines.
     $blank = 100000
+    # Gitleaks finds some credentials only before a space, a quote, or the end of a
+    # line, and not in a name such as <credential>.txt. So every line of text comes
+    # again after the last one, with spaces in place of its punctuation.
+    $lines = @($texts.Text) + @($texts.Text -replace '[^\w-]', ' ')
     $file = Join-Path $temp 'text'
-    [IO.File]::WriteAllText($file, "`n" * $blank + ($texts.Text -join "`n"))
-    foreach ($leak in Get-Credentials 'dir', $file) {
-        Add-TextFinding 'credential' $texts[$leak.StartLine - $blank - 1]
-    }
+    [IO.File]::WriteAllText($file, "`n" * $blank + ($lines -join "`n"))
+    $found = Get-Credentials 'dir', $file | ForEach-Object { ($_.StartLine - $blank - 1) % $texts.Count }
+    foreach ($index in $found | Sort-Object -Unique) { Add-TextFinding 'credential' $texts[$index] }
 }
 
 # Scans every commit in a range, and gives the number of commits.
