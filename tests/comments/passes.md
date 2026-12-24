@@ -1,6 +1,6 @@
 ## ✅ Code quality passes: nothing new to fix
 
-[![errors: 0](https://img.shields.io/badge/errors-0-6e7781?labelColor=30363d&style=flat)](https://github.com/o/r/actions/runs/1) [![warnings: 3](https://img.shields.io/badge/warnings-3-6e7781?labelColor=30363d&style=flat)](https://github.com/o/r/actions/runs/1) [![suggestions: 5 +2](https://img.shields.io/badge/suggestions-5%20%2B2-6e7781?labelColor=30363d&style=flat)](https://github.com/o/r/actions/runs/1)
+[![errors: 0](https://img.shields.io/badge/errors-0-6e7781?labelColor=30363d&style=flat)](https://github.com/o/r/actions/runs/1) [![warnings: 3](https://img.shields.io/badge/warnings-3-6e7781?labelColor=30363d&style=flat)](https://github.com/o/r/actions/runs/1) [![suggestions: 7 +4](https://img.shields.io/badge/suggestions-7%20%2B4-6e7781?labelColor=30363d&style=flat)](https://github.com/o/r/actions/runs/1)
 
 This pull request doesn't add an error or a warning.
 
@@ -14,10 +14,12 @@ This pull request doesn't add an error or a warning.
 
 </details>
 
-<details><summary>2 new suggestions</summary>
+<details><summary>4 new suggestions</summary>
 
-  - [<code>Tidy.cs:3</code>](https://github.com/o/r/blob/abcdef1234567/src/App/Tidy.cs#L3) Class 'Tidy' is never used <code>UnusedType.Global</code>
-  - [<code>Tidy.cs:5</code>](https://github.com/o/r/blob/abcdef1234567/src/App/Tidy.cs#L5) Method 'Next' is never used <code>UnusedMember.Global</code>
+  - [<code>Tidy.cs:4</code>](https://github.com/o/r/blob/abcdef1234567/src/App/Tidy.cs#L4) Class 'Tidy' is never used <code>UnusedType.Global</code>
+  - [<code>Tidy.cs:7</code>](https://github.com/o/r/blob/abcdef1234567/src/App/Tidy.cs#L7) Method 'Next' is never used <code>UnusedMember.Global</code>
+  - [<code>TidyTests.cs:3</code>](https://github.com/o/r/blob/abcdef1234567/tests/App.Tests/TidyTests.cs#L3) Class 'TidyTests' is never used <code>UnusedType.Global</code>
+  - [<code>TidyTests.cs:5</code>](https://github.com/o/r/blob/abcdef1234567/tests/App.Tests/TidyTests.cs#L5) Method 'Next\_adds\_one' is never used <code>UnusedMember.Global</code>
 
 </details>
 

@@ -93,14 +93,16 @@ class CommentTests(ReportTests):
         self.recorded("head", "faulty", FAULTY)
         (self.pull.out / "changes.diff").write_text(
             "diff --git a/src/App/Faults.cs b/src/App/Faults.cs\n--- a/src/App/Faults.cs\n+++ b/src/App/Faults.cs\n"
-            "@@ -12,0 +14 @@\n+#pragma warning disable CS8602\n", newline="\n")
+            "@@ -12,0 +29 @@\n+#pragma warning disable CS8602\n"
+            "diff --git a/src/Outside/Outside.csproj b/src/Outside/Outside.csproj\n--- /dev/null\n"
+            "+++ b/src/Outside/Outside.csproj\n@@ -0,0 +4 @@\n+    <AnalysisMode>None</AnalysisMode>\n", newline="\n")
         (self.pull.out / "checks").write_text(".github/workflows/code_quality.yml\0")
         (self.pull.out / "head" / "outside").write_text("src/Outside/Outside.csproj\n")
         self.check("fails", 1)
 
     def test_old_faults_fixed(self):
         self.recorded("base", "faulty", FAULTY)
-        self.recorded("head", "clean", CLEAN)
+        self.write("head", {})
         self.check("fixed", 0)
 
     def test_a_build_that_fails(self):
@@ -432,6 +434,10 @@ esac; done
             "Project.csproj": ("", "<NoWarn>CS8602</NoWarn>", without_reason),
             "Switch.props": ("", "<Nullable>disable</Nullable>", without_reason),
             "Annotated.props": ("", "<Nullable>annotations</Nullable>", without_reason),
+            "Mode.props": ("", "<AnalysisMode>None</AnalysisMode>", without_reason),
+            "Older.props": ("", "<AnalysisMode>AllDisabledByDefault</AnalysisMode>", without_reason),
+            "Category.props": ("", "<AnalysisModeSecurity>None</AnalysisModeSecurity>", without_reason),
+            "Level.props": ("", "<AnalysisLevel>latest-none</AnalysisLevel>", without_reason),
             "Directory.Build.rsp": ("", "-p:RunAnalyzers=false", without_reason),
             "MSBuild.rsp": ("", "-warnAsMessage:CS8602", without_reason),
             "Compiler.rsp": ("", "/nowarn:CS8602", without_reason),
@@ -453,6 +459,7 @@ esac; done
             "Moved.cs": (f"{pragma}\nint a;\n", f"int b;\nint a;\n\t{pragma}\n", None),
             "Update.csproj": (package % "1.0.0", package % "1.0.1", None),
             "Enabled.props": ("", "<Nullable>enable</Nullable>", None),
+            "Stricter.props": ("", "<AnalysisLevel>latest-all</AnalysisLevel>", None),
             "Notes.md": ("", pragma, None)}
         projects = {"A.sln": "".join(f"{path}\n" for path in cases if path.endswith(".csproj"))}
         code, log, comment = self.check(
@@ -462,7 +469,7 @@ esac; done
         found = {path: state for state, path in re.findall(
             r"^new suppression (with(?:out)? a reason): (.+?):\d", log, re.MULTILINE)}
         self.assertEqual(found, {path: state for path, (_, _, state) in cases.items() if state})
-        self.assertIn("**18 new suppressions without a reason**", comment)
+        self.assertIn("**22 new suppressions without a reason**", comment)
 
         code, _, comment = self.check({"A.cs": ""}, {"A.cs": f"{pragma} {reason}\n"})
         self.assertEqual(code, 0)

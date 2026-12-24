@@ -44,8 +44,15 @@ dotnet_diagnostic.cs1574.severity = warning
 # CS1587: XML comment is not placed on a valid language element
 dotnet_diagnostic.cs1587.severity = warning
 
-# Default severity for analyzer diagnostics with category 'Style'
-dotnet_analyzer_diagnostic.category-style.severity = suggestion
+# IDE0058 and IDE0059: a result or a value that nothing uses. A discard, `_ =`, says that it was meant. A severity after
+# an option's value, such as `true:warning`, has no effect in a build for .NET 8 or older.
+dotnet_diagnostic.ide0058.severity = warning
+dotnet_diagnostic.ide0059.severity = warning
+
+# The quality rules that .NET enables by default in these categories
+dotnet_analyzer_diagnostic.category-reliability.severity = warning
+dotnet_analyzer_diagnostic.category-security.severity = warning
+dotnet_analyzer_diagnostic.category-usage.severity = warning
 
 # Organize usings
 dotnet_separate_import_directive_groups = true
@@ -143,8 +150,8 @@ csharp_style_prefer_range_operator = true
 csharp_style_prefer_tuple_swap = true
 csharp_style_prefer_utf8_string_literals = true
 csharp_style_throw_expression = true
-csharp_style_unused_value_assignment_preference = discard_variable:warning
-csharp_style_unused_value_expression_statement_preference = discard_variable:warning
+csharp_style_unused_value_assignment_preference = discard_variable
+csharp_style_unused_value_expression_statement_preference = discard_variable
 
 # 'using' directive preferences
 csharp_using_directive_placement = outside_namespace:silent
@@ -212,7 +219,8 @@ dotnet_style_operator_placement_when_wrapping = beginning_of_line
 
 #### Naming styles ####
 
-# Naming rules
+# Naming rules. JetBrains inspection reports each name that breaks one, so the compiler's matching rule, `IDE1006`,
+# stays off.
 
 dotnet_naming_rule.interface_should_be_icase.severity = warning
 dotnet_naming_rule.interface_should_be_icase.symbols = interface
@@ -420,6 +428,10 @@ resharper_arrange_type_member_modifiers_highlighting = hint
 resharper_arrange_type_modifiers_highlighting = hint
 resharper_built_in_type_reference_style_for_member_access_highlighting = hint
 resharper_built_in_type_reference_style_highlighting = hint
+# An exception that leaves an `async void` method can stop the whole process, such as the game that a mod runs in.
+resharper_async_void_event_handler_method_highlighting = warning
+resharper_async_void_method_highlighting = warning
+resharper_async_void_throw_exception_highlighting = warning
 resharper_field_can_be_made_read_only_global_highlighting = hint
 resharper_field_can_be_made_read_only_local_highlighting = hint
 resharper_foreach_can_be_partly_converted_to_query_using_another_get_enumerator_highlighting = none

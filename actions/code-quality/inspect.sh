@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 ## Builds one commit and runs the JetBrains tools on it, with the rules beside this script.
-## Usage: inspect.sh <side> <commit>, with SOLUTION and RUNNER_TEMP set.
+## Usage: <full path>/inspect.sh <side> <commit>, with SOLUTION and RUNNER_TEMP set.
 ##
 ## Any failure stops the script. A result file exists only once its tool finishes, so a missing file means that the
 ## tool didn't finish. The build log is the exception, because a failed build's log holds its errors. The report reads
@@ -9,7 +9,8 @@ set -euo pipefail
 
 side=$1
 commit=$2
-rules="$(cd "$(dirname "$0")" && pwd)/rules"
+action="$(dirname "$0")"
+rules="$action/rules"
 out="$RUNNER_TEMP/code-quality/$side"
 
 mkdir -p "$out"
@@ -54,14 +55,19 @@ cp "$rules/Solution.sln.DotSettings" "$SOLUTION.DotSettings"
 dotnet tool restore
 
 ## The quiet log records only warnings and errors. The end location gives each finding its flagged text. A project can
-## turn its warnings into errors, and an old warning would then stop the build.
+## turn its warnings into errors, and an old warning would then stop the build. A project can also turn off its
+## analysers or its documentation file. The check turns both on, because the rules need them. Inspection uses the
+## documentation file too, so it agrees with the compiler on XML comments.
+documentation="GenerateDocumentationFile=true;CustomAfterMicrosoftCommonTargets=$action/documentation.targets"
 dotnet build "$SOLUTION" -p:RestoreLockedMode=true -p:ErrorEndLocation=true \
   -p:TreatWarningsAsErrors=false -p:WarningsAsErrors= \
+  -p:EnableNETAnalyzers=true -p:EnforceCodeStyleInBuild=true "-p:$documentation" \
   "-flp:LogFile=$out/build.log;Verbosity=quiet"
 
 ## The disabled settings layers keep a machine's global ReSharper settings out of the result.
 jetbrains=(--no-build "--disable-settings-layers=GlobalAll;GlobalPerProduct" --verbosity=WARN)
-dotnet jb inspectcode "$SOLUTION" "${jetbrains[@]}" --severity=SUGGESTION --output="$out/unfinished.sarif"
+dotnet jb inspectcode "$SOLUTION" "${jetbrains[@]}" --severity=SUGGESTION "--properties=$documentation" \
+  --output="$out/unfinished.sarif"
 mv "$out/unfinished.sarif" "$out/inspection.sarif"
 
 ## Cleanup edits the files in place, so the diff holds each untidy file. Staging first keeps out the tool versions

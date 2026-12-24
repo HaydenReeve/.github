@@ -216,8 +216,9 @@ SUPPRESSIONS = {
         r"<auto-?generated|\b(?:SuppressMessage|GeneratedCode)(?:Attribute)?\s*\(", re.IGNORECASE),
     ".csproj": re.compile(
         r"(?<!</)\b(?:\w*NoWarn|\w*WarningsAsMessages|WarnAsMessage|WarningLevel|CodeAnalysisRuleSet|"
-        r"NuGetAuditSuppress)\b|\b(?:Nullable|NuGetAudit|RunAnalyzers\w*|EnableNETAnalyzers|EnforceCodeStyleInBuild)"
-        r"(?:=|\b[^>]*>)\s*(?:disable|false|annotations)", re.IGNORECASE)}
+        r"NuGetAuditSuppress)\b|\b(?:Nullable|NuGetAudit|RunAnalyzers\w*|EnableNETAnalyzers|EnforceCodeStyleInBuild|"
+        r"Analysis(?:Mode|Level)\w*)(?:=|\b[^>]*>)\s*(?:disable|false|annotations|"
+        r"(?:[\w.]+-)?(?:none|AllDisabledByDefault))", re.IGNORECASE)}
 SUPPRESSIONS |= dict.fromkeys((".props", ".targets", ".rsp", ".user"), SUPPRESSIONS[".csproj"])
 # A reason on the suppression's own line, as a second comment or after a dash.
 REASON = re.compile(r"(?://|<!--|\s[-–—]+\s)(.*)")

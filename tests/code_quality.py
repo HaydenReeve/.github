@@ -12,21 +12,58 @@ def pull_request(folder, solution="App.sln", tools=None):
 
 # ---- The seeded pull request ----------------------------------------------------------------------------------------
 
-# An old warning would stop this project's build, and its own rule files switch every rule off. The check overrides
-# both.
+# An old warning would stop this project's build, and its own settings and rule files switch every rule off. The check
+# overrides them all.
 PROJECT = """<Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
     <TargetFramework>net10.0</TargetFramework>
     <Nullable>enable</Nullable>
     <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
     <WarningsAsErrors>nullable</WarningsAsErrors>
+    <EnableNETAnalyzers>false</EnableNETAnalyzers>
+    <EnforceCodeStyleInBuild>false</EnforceCodeStyleInBuild>
+    <GenerateDocumentationFile>false</GenerateDocumentationFile>
+    <AnalysisLevel>8.0</AnalysisLevel>
   </PropertyGroup>
+</Project>
+"""
+# The check doesn't override this mode. The comment lists it instead.
+OUTSIDE = """<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <AnalysisMode>None</AnalysisMode>
+  </PropertyGroup>
+</Project>
+"""
+# `Microsoft.NET.Test.Sdk` sets `IsTestProject` in a real test project. xunit v3 runs without that package.
+TEST_PROJECT = """<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <IsTestProject>true</IsTestProject>
+    <GenerateDocumentationFile>true</GenerateDocumentationFile>
+  </PropertyGroup>
+</Project>
+"""
+RUNNER_PROJECT = """<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <OutputType>Exe</OutputType>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="xunit.v3" Version="4.0.4" />
+  </ItemGroup>
 </Project>
 """
 OWN_RULES = "root = true\n[*.cs]\ngenerated_code = true\ndotnet_analyzer_diagnostic.severity = none\n"
 SOLUTION = """Microsoft Visual Studio Solution File, Format Version 12.00
 Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "App", "src\\App\\App.csproj", \
 "{ED1279B5-1030-4EED-84C7-427C91795462}"
+EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "App.Tests", "tests\\App.Tests\\App.Tests.csproj", \
+"{0D4B2B0A-6A0C-4C0B-9C57-1D9B7B1B6A11}"
+EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "App.Runner.Tests", \
+"tests\\App.Runner.Tests\\App.Runner.Tests.csproj", "{8E5B7C52-3F0D-4C39-9A57-6B1F0E2D4C22}"
 EndProject
 Global
 \tGlobalSection(SolutionConfigurationPlatforms) = preSolution
@@ -35,13 +72,17 @@ Global
 \tGlobalSection(ProjectConfigurationPlatforms) = postSolution
 \t\t{ED1279B5-1030-4EED-84C7-427C91795462}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
 \t\t{ED1279B5-1030-4EED-84C7-427C91795462}.Debug|Any CPU.Build.0 = Debug|Any CPU
+\t\t{0D4B2B0A-6A0C-4C0B-9C57-1D9B7B1B6A11}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+\t\t{0D4B2B0A-6A0C-4C0B-9C57-1D9B7B1B6A11}.Debug|Any CPU.Build.0 = Debug|Any CPU
+\t\t{8E5B7C52-3F0D-4C39-9A57-6B1F0E2D4C22}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+\t\t{8E5B7C52-3F0D-4C39-9A57-6B1F0E2D4C22}.Debug|Any CPU.Build.0 = Debug|Any CPU
 \tEndGlobalSection
 EndGlobal
 """
 # Contains one fault for each tool. The double space sits before the first one, so cleanup moves the text it points at.
 OLD = """namespace App;
 
-public static class Old
+internal static class Old
 {
     public static int Length(string? name)
     {
@@ -54,37 +95,134 @@ public static class Old
     }
 }
 """
+# Fixes the old null warning, and adds one with the same rule and message.
+SWAPPED = OLD.replace("name.Length", "name?.Length ?? 0").replace("    public static string", """\
+    public static int Count(string? word)
+    {
+        return word.Length;
+    }
+
+    public static string""")
 TIDY = """namespace App;
 
-public static class Tidy
+/// <summary>Holds a number.</summary>
+public class Tidy
 {
+    /// <summary>Gives the next number.</summary>
     public static int Next(int number)
     {
         return number + 1;
     }
+
+    /// <inheritdoc/>
+    public override string ToString()
+    {
+        return "1";
+    }
 }
 """
-FAULTS = """namespace App;
+# Tests are public, and their names say what they prove.
+TESTS = """namespace App.Tests;
 
+public class TidyTests
+{
+    public void Next_adds_one() { }
+}
+"""
+RUNNER_TESTS = """using Xunit;
+
+namespace App.Runner.Tests;
+
+public class TidyTests
+{
+    [Fact]
+    public void Two_follows_one()
+    {
+        Assert.Equal(2, 1 + 1);
+    }
+}
+"""
+FAULTS = """using System;
+using System.IO;
+using System.Security.Cryptography;
+using System.Text;
+using System.Threading;
+using System.Threading.Tasks;
+
+namespace App;
+
+/// <summary>Holds a fault that each tool finds.</summary>
 public static class Faults
 {
     private const int badConstant = 1;
 
-    public static int Length(string? name)
+    private static event EventHandler? Changed;
+
+    public static int Undocumented()
     {
-        return name.Length + badConstant;
+        return badConstant;
     }
 
-    public static int lowerCase(string? name)
+    internal static int Length(string? name)
+    {
+        return name.Length;
+    }
+
+    internal static int lowerCase(string? name)
     {
 #pragma warning disable CS8602
         return name.Length;
 #pragma warning restore CS8602
     }
 
-    public static string Name(int number)
+    internal static string Name(int number)
     {
         return number.ToString().ToString();
+    }
+
+    internal static void Style(StringBuilder text)
+    {
+        int length = text.Length;
+        text.Append('a');
+    }
+
+    internal static byte[] Security(byte[] data)
+    {
+        return MD5.HashData(data);
+    }
+
+    internal static async Task Reliability(Stream stream, CancellationToken token)
+    {
+        await stream.CopyToAsync(Stream.Null);
+    }
+
+    internal static void Usage()
+    {
+        Changed += Handle;
+        Changed.Invoke(null, EventArgs.Empty);
+        throw new Exception("A fault.");
+    }
+
+    internal static async void Crash()
+    {
+        await Task.Delay(1);
+    }
+
+    internal static async void Rethrow()
+    {
+        try
+        {
+            await Task.Delay(1);
+        }
+        catch (Exception exception)
+        {
+            throw new InvalidOperationException("A fault.", exception);
+        }
+    }
+
+    private static async void Handle(object? sender, EventArgs arguments)
+    {
+        await Task.Delay(1);
     }
 }
 """
@@ -92,7 +230,7 @@ public static class Faults
 # doesn't, and the shared rules write the type in place of `var`.
 UNTIDY = """namespace App;
 
-public static class Untidy
+internal static class Untidy
 {
     private static int Second(int number)
     {
@@ -112,7 +250,7 @@ public static class Untidy
 # Doesn't compile.
 BROKEN = """namespace App;
 
-public static class Broken
+internal static class Broken
 {
     public static int Length(string? name)
     {
@@ -121,7 +259,10 @@ public static class Broken
 }
 """
 BASE = {"App.sln": SOLUTION, "src/App/App.csproj": PROJECT, "src/App/Old.cs": OLD, ".editorconfig": OWN_RULES,
-        "src/App/.editorconfig": OWN_RULES}
-CLEAN = {**BASE, "src/App/Old.cs": OLD.replace("return  name", "return name"), "src/App/Tidy.cs": TIDY}
-FAULTY = {**BASE, "src/App/Faults.cs": FAULTS, "src/App/Untidy.cs": UNTIDY, "src/Outside/Outside.csproj": PROJECT,
-          ".github/workflows/code_quality.yml": "on: workflow_dispatch\n"}
+        "src/App/.editorconfig": OWN_RULES, "tests/App.Tests/App.Tests.csproj": TEST_PROJECT,
+        "tests/App.Runner.Tests/App.Runner.Tests.csproj": RUNNER_PROJECT}
+CLEAN = {**BASE, "src/App/Old.cs": OLD.replace("return  name", "return name"), "src/App/Tidy.cs": TIDY,
+         "tests/App.Tests/TidyTests.cs": TESTS,
+         "tests/App.Runner.Tests/TidyTests.cs": RUNNER_TESTS}
+FAULTY = {**BASE, "src/App/Old.cs": SWAPPED, "src/App/Faults.cs": FAULTS, "src/App/Untidy.cs": UNTIDY,
+          "src/Outside/Outside.csproj": OUTSIDE, ".github/workflows/code_quality.yml": "on: workflow_dispatch\n"}
