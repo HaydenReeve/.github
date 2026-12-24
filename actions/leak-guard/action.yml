@@ -33,13 +33,15 @@ runs:
         echo "$SHA256  gitleaks.tar.gz" | sha256sum --check
         tar --extract --file gitleaks.tar.gz gitleaks
 
-    ## Each scan leaves a log of rules and locations. The guard never prints the text it matched.
+    ## Each scan leaves a log of rules and locations. The guard never prints the text it matched. The list of commits
+    ## tells the report which ones Dependabot wrote.
     - name: Scan
       shell: bash
       run: |
         out="$RUNNER_TEMP/leak-guard"
         export PATH="$out:$PATH"
         guard() { pwsh -NoProfile -File "$GITHUB_ACTION_PATH/../../.githooks/leakguard.ps1" ci "$@" 2>&1; }
+        git log --format='%H %ae %ce' 'HEAD^1..HEAD^2' > "$out/commits"
         guard 'HEAD^1' > "$out/old.log" || true
         guard 'HEAD^1..HEAD^2' "$out/text" > "$out/new.log" || true
 

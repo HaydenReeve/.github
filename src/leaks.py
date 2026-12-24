@@ -13,12 +13,15 @@ from checks import GREY, RED, badge, capped, fold, plural, publish, run_page, te
 # Each rule's name for one leak, and for several.
 RULES = {"credential": ("credential", "credentials"), "profile-path": ("user profile path", "user profile paths"),
          "drive-path": ("drive path", "drive paths"), "email": ("email address", "email addresses")}
-# Dependabot's descriptions quote release notes from other projects.
+# Dependabot's commit messages and descriptions quote release notes from other projects.
 DEPENDABOT = "dependabot[bot]"
+# The author and the committer of a commit that Dependabot wrote. Whoever amends or rebases one becomes its committer.
+DEPENDABOT_COMMIT = "49699333+dependabot[bot]@users.noreply.github.com noreply@github.com"
 PURGE_DOCS = ("https://docs.github.com/en/authentication/keeping-your-account-and-data-secure/"
               "removing-sensitive-data-from-a-repository")
 
-# One finding, such as `leakguard: email 1a2b3c4:docs/setup.md:12`, `… 1a2b3c4:message:3`, or `… text:1`.
+# One finding, such as `leakguard: email 1a2b3c4:docs/setup.md:12`, `… 1a2b3c4:message:3`, or `… text:1`. When a file's
+# name contains a leak, its number in the commit replaces it: `… 1a2b3c4:file name:2`, or `… 1a2b3c4:file 2:12`.
 FINDING = re.compile(r"^leakguard: (?P<rule>[\w-]+) (?:(?P<commit>[0-9a-f]{7}):)?(?P<place>.+):(?P<line>\d+)$",
                      re.MULTILINE)
 # The last line of a scan that finished.
@@ -37,8 +40,8 @@ class Leak:
     def __str__(self) -> str:
         if not self.commit:
             return "The title" if self.line == 1 else f"Line {self.line - 1} of the description"
-        where = f"line {self.line} of its message" if self.place == "message" else (
-            f"<code>{text(self.place)}:{self.line}</code>")
+        where = {"message": f"line {self.line} of its message", "file name": f"the name of file {self.line}"}.get(
+            self.place, f"<code>{text(self.place)}:{self.line}</code>")
         return f"Commit <code>{self.commit}</code>, {where}"
 
 
@@ -77,6 +80,9 @@ def purge_steps(leaks: list[Leak], base: str) -> list[str]:
     title = any(not leak.commit and leak.line == 1 for leak in leaks)
     if any(leak.rule == "credential" for leak in leaks):
         steps += ["Revoke each credential first. Anyone may already have a copy, and a purge doesn't undo that."]
+    if any(leak.place.startswith("file ") for leak in leaks):
+        steps += ["Find each numbered file. Its name holds a leak, so this comment can't show it. Count down the list "
+                  "that `git show --remerge-diff --format= --name-only <commit>` prints."]
     if commits:
         steps += ["Rewrite the branch so that none of its commits contains the leak. A new commit that deletes the "
                   "text leaves it in the older one. These commands turn the branch into one new commit:\n\n"
@@ -98,32 +104,41 @@ def purge_steps(leaks: list[Leak], base: str) -> list[str]:
     return [f"{number}. {step}" for number, step in enumerate(steps, 1)]
 
 
-def markdown(new: Scan | None, old: Scan | None, author: str, base: str, run: str) -> tuple[bool, str]:
-    """Gives the verdict and the comment."""
+def markdown(new: Scan | None, old: Scan | None, exempt: set[str], base: str, run: str) -> tuple[bool, str]:
+    """Gives the verdict and the comment. A leak in an exempt commit doesn't block, and an empty commit in `exempt`
+    stands for the title and the description.
+    """
     finished = new is not None and old is not None
-    leaks, earlier = new.leaks if new else [], old.leaks if old else []
-    blocks = bool(leaks) and author != DEPENDABOT
+    found, earlier = new.leaks if new else [], old.leaks if old else []
+    leaks = [leak for leak in found if leak.commit not in exempt]
+    updates = [leak for leak in found if leak.commit in exempt]
     if not finished:
         title = "❌ Leak guard fails: the scan did not finish"
         summary = ["### Results", "", "> [!CAUTION]", f"> **Blocks merging.** Open the [workflow run]({run}) and read "
                    "the output of the Check step from the top. The first error there says why.", "",
                    *leak_lines(leaks, "❌ "), ""]
-    elif blocks:
+    elif leaks:
         title = f"❌ Leak guard fails: {len(leaks):,} to purge"
         summary = ["### Results", "", "> [!CAUTION]", "> **Blocks merging.** Everything on this list is already "
                    "on GitHub. Purge every item marked ❌ to merge.", "", *leak_lines(leaks, "❌ "), "",
-                   "### How to purge a leak", "", *purge_steps(leaks, base), ""]
-    elif leaks:
-        title = f"✅ Leak guard passes: {plural(len(leaks), 'finding')} in a Dependabot update"
-        summary = ["### Results", "", "> [!NOTE]", "> Dependabot opened this pull request, so these findings "
-                   "don't block merging.", "", *leak_lines(leaks), ""]
+                   "### How to purge a leak", "", *purge_steps(leaks, base), "", "If a match isn't a leak, "
+                   "reword it. For a credential match, you can instead add an entry to the [shared gitleaks file]"
+                   "(https://github.com/HaydenReeve/.github/blob/main/.githooks/gitleaks.toml), then update this "
+                   "repository to the version that has it.", ""]
+    elif updates:
+        title = f"✅ Leak guard passes: {plural(len(updates), 'finding')} in a Dependabot update"
+        summary = ["### Results", "", "> [!NOTE]", "> Dependabot wrote this text, so these findings don't block "
+                   "merging.", "", *leak_lines(updates), ""]
     else:
         title = "✅ Leak guard passes: nothing to purge"
         summary = ["The commits, the title, and the description of this pull request don't contain a leak.", ""]
-    strip = [badge("leaks", f"{len(leaks):,}", RED if blocks else GREY, run)] if new else []
+    strip = [badge("leaks", f"{len(leaks):,}", RED if leaks else GREY, run)] if new else []
     strip += [badge("older leaks", f"{len(earlier):,}", GREY, run)] if earlier else []
     lines = [f"## {title}", "", " ".join(strip or [badge("scan", "did not finish", RED, run)]), "", *summary,
              "### Details", ""]
+    if leaks and updates:
+        lines += fold(f"{plural(len(updates), 'finding')} that Dependabot wrote", [
+            "These don't block merging.", "", *leak_lines(updates)])
     if earlier:
         lines += fold(f"{plural(len(earlier), 'leak')} from before this pull request", [
             f"These are in the history of `{base}`, so this pull request can't remove them. They don't block merging.",
@@ -131,14 +146,24 @@ def markdown(new: Scan | None, old: Scan | None, author: str, base: str, run: st
     lines += fold("What this check enforces", [
         "- A user profile path, a drive path, an email address, or a credential fails the check. An address that "
         "contains `noreply` passes, and so does the GitHub support address that Dependabot signs with.",
-        "- The check reads every commit of the pull request with its message, and the pull request's title and "
-        "description. A leak that a later commit deletes still fails.",
+        "- The check reads every commit of the pull request with its message and the names of its new files. It also "
+        "reads the pull request's title and description. A leak that a later commit deletes still fails.",
+        "- Text that Dependabot wrote passes. A commit that anyone else adds to its branch must be clean.",
         "- It can't find a private name, because a public check can't hold the list of them. The [local "
         "hooks](https://github.com/HaydenReeve/.github/tree/main/.githooks) check those before each commit and push.",
-        "- It names the rule and the place of each leak, and never the text.",
+        "- It names the rule and the place of each leak, and never the text that matched.",
         "- Its script and rules are in [`HaydenReeve/.github`](https://github.com/HaydenReeve/.github)."])
     lines += [f"<sub>Checked {plural(new.commits if new else 0, 'commit')} · [Workflow run]({run})</sub>", ""]
-    return finished and not blocks, "\n".join(lines)
+    return finished and not leaks, "\n".join(lines)
+
+
+def exempt_commits(out: Path) -> set[str]:
+    """Gives what Dependabot wrote in its own pull request: the title and the description, and its commits."""
+    log = out / "commits"
+    if os.environ.get("AUTHOR") != DEPENDABOT or not log.exists():
+        return set()
+    commits = (line.split(" ", 1) for line in log.read_text(encoding="utf-8").splitlines())
+    return {"", *(sha[:7] for sha, people in commits if people == DEPENDABOT_COMMIT)}
 
 
 def report(out: Path) -> int:
@@ -148,7 +173,7 @@ def report(out: Path) -> int:
         content = log.read_text(encoding="utf-8", errors="replace") if log.exists() else ""
         scans.append(read_scan(content))
         print(f"--- {'The pull request' if name == 'new' else 'The base branch'}\n{content}")
-    passes, body = markdown(*scans, os.environ.get("AUTHOR", ""), os.environ["GITHUB_BASE_REF"], run_page())
+    passes, body = markdown(*scans, exempt_commits(out), os.environ["GITHUB_BASE_REF"], run_page())
     publish(out, body)
     return 0 if passes else 1
 

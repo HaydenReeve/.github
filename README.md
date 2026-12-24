@@ -70,17 +70,23 @@ Commit each project's `packages.lock.json` if it has one. The build restores in 
 
 `actions/leak-guard` fails a pull request that contains a leak: a user profile path, a drive path, an email address, or a credential. An email address that contains `noreply` passes, and so does the GitHub support address that Dependabot signs with. It runs `.githooks/leakguard.ps1`, the same script as the [local hooks](.githooks/README.md). The hooks stop a leak before it leaves your machine. The check catches one from a clone where the hooks didn't run.
 
-It reads every commit of the pull request with its message, then the pull request's title and description. GitHub keeps every pushed commit, so a leak that a later commit deletes still fails. The pull request passes after you rewrite the branch without the leak.
+It reads every commit of the pull request with its message and the names of its new files, then the pull request's title and description. GitHub keeps every pushed commit, so a leak that a later commit deletes still fails. The pull request passes after you rewrite the branch without the leak.
 
 | Result | Outcome |
 | --- | --- |
-| A leak in a commit, its message, the title, or the description | Fails |
+| A leak in a file, a file or folder name, a commit message, the title, or the description | Fails |
+| A credential with a `gitleaks:allow` comment, or beside a `.gitleaks.toml` or `.gitleaksignore` file | Fails |
 | A leak that a later commit deletes | Fails |
 | A leak in a commit that is already on the base branch | Passes, and the comment lists it |
-| A leak in a pull request that Dependabot opened | Passes, and the comment lists it |
+| A leak that Dependabot wrote in its own pull request | Passes, and the comment lists it |
+| A leak that anyone else commits to a Dependabot branch | Fails |
 | A scan that doesn't finish | Fails |
 
-Each run posts one comment, and later runs update it. A pull request from a fork has its report only in the job summary. The comment names the rule and the place of each leak, never the text, and explains how to purge it.
+Each run posts one comment, and later runs update it. A pull request from a fork has its report only in the job summary. The comment names the rule and the place of each leak, never the text that matched, and explains how to purge it. A file whose name contains a leak appears as its number in the commit.
+
+A rule can match text that isn't a leak, such as the SSH address of a Git remote, or a web route with a user's name. Reword the text.
+
+If the `credential` rule matches text that isn't a secret, you can instead add an allowlist entry to [`.githooks/gitleaks.toml`](.githooks/gitleaks.toml). A repository's check reads the entry once it calls a version that has it. Its hooks read the entry once you copy the file into its `.githooks/` folder.
 
 ### Use it
 
@@ -102,10 +108,13 @@ Copy [`.github/workflows/leak_guard.yml`](.github/workflows/leak_guard.yml) and 
 
 - A pass after a rewrite doesn't mean that the leak is gone. GitHub keeps the old commits, and its support team removes only sensitive data that you can't revoke.
 - The check doesn't know any private name, because a public check can't hold the list of them. Only the local hooks apply the `identity` and `denylist` rules.
-- It doesn't search for a credential in a commit message, or in a merge of three or more branches. The other rules do search both.
-- It doesn't read a commit's author name or email address, the name of a file, or a file that Git calls binary. Git calls a UTF-16 file binary.
-- A rule can match text that isn't a leak, such as the SSH address of a Git remote, or a web route with a user's name. The hooks apply the same rules, so they block it before the first commit.
-- A pull request can silence the credential rule with a `.gitleaks.toml` file, a `.gitleaksignore` file, or a `gitleaks:allow` comment. The diff shows it to the reviewer.
+- It doesn't read a commit's author name or email address, the name of the branch, or a file that Git calls binary. Git calls a UTF-16 file binary.
+- In a file's name, it finds a user profile path only at the root of the repository, such as `home/<user>/notes.txt`. The same folders deeper in the repository can pass.
+- It doesn't read issues, comments, reviews, or release notes.
+- The credential rule skips files that `gitleaks` expects to be safe, such as an SVG image, an npm lock file, or any file with `gitleaks.toml` in its path, including the shared one. It also skips the files of a merge of three or more branches. The other rules read both. A match that looks like a placeholder to `gitleaks` passes, such as an AWS key that ends in `EXAMPLE`.
+- Some types of credential pass when they touch other text. In a file's name, a commit message, the title, or the description, a `-`, `_`, `~`, `+`, or `=` beside the key can hide it, as in `<key>-old.txt`. Any other punctuation that joins a key to other text can hide one that contains dots or slashes itself, as in `<SendGrid key>.txt`. Inside a file, most punctuation can hide a key. When a file's name passes this way, a leak inside that file makes the comment and the job log show the name.
+- The check recognises Dependabot's commits by their author and committer addresses. Anyone who can push to a Dependabot branch can fake those.
+- A pull request can change the workflow that runs the check, or the version it calls. A pull request to this repository can also change the guard itself. The diff shows it to the reviewer.
 - A second run of an old job reads the title and the description from the time of that job.
 
 ## Repository rules
@@ -201,7 +210,7 @@ Put an identifier in backticks to exempt it, such as `` `color` ``. That works i
 
 A test names something that a user would notice, and gives a real input against an expected outcome. Aim for few, strong tests, and remove a test of mechanics once an outcome test covers it. Break the thing that a new test guards, and watch the test fail before you trust it.
 
-Run the tests from the repository root, in Git Bash on Windows. They need Git, PowerShell 7, Python 3.11 or later, and the .NET 10 SDK. A missing tool fails a test.
+Run the tests from the repository root, in Git Bash on Windows. They need Git 2.41 or later, [gitleaks](https://github.com/gitleaks/gitleaks), PowerShell 7, Python 3.11 or later, and the .NET 10 SDK. A missing tool fails a test.
 
 ```sh
 python -m unittest discover -s tests
@@ -230,7 +239,7 @@ The repository's leak guard blocks commits and pushes that contain personal or m
 - `tests/` holds the tests of the checks. `tests/comments/` holds the comments they expect, and `tests/recorded/` holds real output from the .NET tools.
 - `vale/House/` holds the Vale package. Its folder and the released zip are both named `House`.
 - `vale/tests/` holds the tests of the package.
-- `.githooks/` holds the leak guard's script and git hooks.
+- `.githooks/` holds the leak guard's script, its credential rules, and the git hooks.
 - `.github/workflows/` holds the test workflows, the leak guard workflow, and the release. A ruleset requires the `Unit tests` job by that name.
 
 ## Licence
