@@ -118,8 +118,9 @@ python src/rulesets.py
 
 It needs Python 3.11 or later, and the [GitHub CLI](https://cli.github.com) with an admin's login. It only reads, and it exits with an error when a repository differs. It finds the repositories on GitHub and skips forks.
 
-- `rulesets/rules.json` holds the four rulesets, the merge settings, and the security settings. The main branch requires the `Leak guard` check everywhere. In a branch name, `{owner}` stands for the owner's handle in lowercase.
-- `rulesets/repositories.json` lists each public repository with the other checks it requires. Add `"release_branches": true` to protect `release/*` branches with the rules of the main branch.
+- `rulesets/rules.json` holds the rulesets, the merge settings, and the security settings. The main branch requires the `Leak guard` check everywhere. In a branch name, `{owner}` stands for the owner's handle in lowercase.
+- `rulesets/repositories.json` lists each public repository with the other checks it requires. A repository can also ask for these:
+  - `"release_branches": true` protects `release/*` branches with the rules of the main branch.
 
 ### Apply the rules
 
@@ -129,21 +130,23 @@ Name one repository to change only that one, or none to change every one that di
 python src/rulesets.py --apply sts2-ludicrous-speed
 ```
 
-The command prints each difference, changes it on GitHub, then reads the repository again and reports what still differs.
+The command prints each difference, fixes what it can, then reads the repository again and reports what still differs. It names each change that failed.
 
-- It keeps a required check that `repositories.json` doesn't list, and the repository still counts as different. To stop requiring the check, add `--remove-check "Docs lint"` with its name.
+- It doesn't change a public repository until `repositories.json` lists it.
+- It keeps a required check that the rules here don't list, and the repository still counts as different. To stop requiring the check, name the repository and add `--remove-check "Docs lint"`.
 - Merge the workflow that runs a new check before you list the check. A required check that never runs blocks every pull request.
 
 ### Limits
 
 The rules can't stop everything, and the command reports only what it reads.
 
-- The report has one line for a private repository. GitHub's free plan gives it no rulesets and no automatic merge, so a check can comment there but can't block. Run the command again after you make the repository public.
-- The command doesn't read workflows. A new test job can't block a pull request until `repositories.json` lists its check.
+- The report has one line for a private repository. GitHub's free plan gives it no rulesets and no automatic merge, so a check can comment there but can't block. After you make a private repository public, add it to `repositories.json` and apply the rules.
+- A pull request runs its own copy of the workflows. It can edit the job behind a required check so that the job always passes, and only the diff shows it.
+- The command doesn't read workflows. A new test job can't block a pull request until you list its check in `repositories.json` and apply the rules.
 - An admin can still change a ruleset or turn it off. The report shows that only when somebody runs it.
 - An admin can still move or delete a version tag.
 - GitHub accepts a tag such as `v1.2.3.4`, because its patterns can't match a version exactly.
-- The rules don't stop a version tag on a commit whose tests fail. Such a tag here doesn't publish a release, but Dependabot can still offer it to other repositories. Tag only a commit that passed its tests on `main`.
+- The rules don't stop a version tag on a commit whose tests fail. Dependabot can offer such a tag to other repositories.
 - The command reports a ruleset that `rules.json` doesn't have, and never deletes it.
 - It checks the settings in `rules.json` and no others.
 

@@ -3,7 +3,7 @@
 import json
 import sys
 import unittest
-from contextlib import redirect_stdout
+from contextlib import redirect_stderr, redirect_stdout
 from copy import deepcopy
 from io import StringIO
 from pathlib import Path
@@ -68,7 +68,7 @@ class GitHub:
 
     def __init__(self, repositories):
         self.repositories, self.writes = repositories, 0
-        self.ignores_writes, self.fails = False, None
+        self.ignores_writes, self.fails, self.refuses = False, None, None
 
     def __call__(self, command, input=None, **_):
         if command[1:3] == ["repo", "list"]:
@@ -84,6 +84,8 @@ class GitHub:
             return CompletedProcess(command, 1, "", "gh: Upgrade to GitHub Pro (HTTP 403)")
         if method != "GET":
             self.writes += 1
+            if path == self.refuses:
+                return CompletedProcess(command, 1, "", "gh: Validation Failed (HTTP 422)")
             if not self.ignores_writes:
                 self.write(repository, path, json.loads(input) if input else {"enabled": True})
             return self.answer(None)
@@ -205,13 +207,28 @@ class RulesetTests(unittest.TestCase):
         self.example["rulesets"][2] = main_ruleset("Docs lint", "Leak guard")
         code, report = self.run_script("--apply")
         self.assertEqual(code, 1)
-        self.assertIn("requires `Docs lint`, which `repositories.json` doesn't list", report)
+        self.assertIn("requires `Docs lint`, which the rules here don't list", report)
         self.assertCountEqual(self.required(), ["Docs lint", "Leak guard", "Unit tests"])
 
-        code, report = self.run_script("--apply", "--remove-check", "Docs lint", "--remove-check", "Leak guard")
+        # Without a repository's name, this would remove the check from every repository.
+        with self.assertRaises(SystemExit), redirect_stderr(StringIO()):
+            self.run_script("--apply", "--remove-check", "Docs lint")
+        code, report = self.run_script(
+            "example", "--apply", "--remove-check", "Docs lint", "--remove-check", "Leak guard")
         self.assertEqual(code, 0, report)
         self.assertIn("has the required check `Docs lint`, and shouldn't", report)
         self.assertCountEqual(self.required(), ["Leak guard", "Unit tests"])
+
+    def test_a_check_on_a_ruleset_that_should_have_none_goes_only_when_told(self):
+        self.example["settings"][""]["allow_merge_commit"] = True
+        versions, gate = self.ruleset("Version Tags"), main_ruleset("Tag gate")["rules"][-1]
+        versions["bypass_actors"], versions["rules"] = [], [*versions["rules"], gate]
+        code, report = self.run_script("--apply")
+        self.assertEqual((code, self.required("Version Tags")), (1, ["Tag gate"]), report)
+        self.assertIn("Version Tags: requires `Tag gate`", report)
+
+        code, report = self.run_script("example", "--apply", "--remove-check", "Tag gate")
+        self.assertEqual((code, len(self.ruleset("Version Tags")["rules"])), (0, 2), report)
 
     def test_private_and_archived_repositories_are_explained(self):
         self.github.repositories |= {
@@ -241,17 +258,31 @@ class RulesetTests(unittest.TestCase):
         self.assertEqual(release["conditions"]["ref_name"]["include"], ["refs/heads/release/*"])
         self.assertCountEqual(self.required("Release Branches"), ["Unit tests", "Leak guard"])
         self.assertEqual((release["rules"][:-1], release["bypass_actors"]), (main["rules"][:-1], []))
+        # A new branch starts at a commit that has no `Leak guard` result, and nobody can bypass the ruleset.
+        self.assertIs(release["rules"][-1]["parameters"]["do_not_enforce_on_create"], True)
 
         del self.listed["example"]["release_branches"]
         self.assertIn("Release Branches: an extra ruleset, which `--apply` leaves alone", self.run_script("--apply")[1])
         self.assertIn(release, self.example["rulesets"])
+
+    def test_a_refused_change_is_named_and_the_rest_still_happens(self):
+        self.ruleset("Main")["bypass_actors"] = [{**ADMINS, "bypass_mode": "always"}]
+        self.example["settings"][""]["allow_merge_commit"] = True
+        self.github.refuses = "rulesets/2"
+        code, report = self.run_script("--apply")
+        self.assertEqual(code, 1)
+        self.assertIn("example: couldn't change Main. gh: Validation Failed (HTTP 422)", report)
+        again = report.partition("example: read again, and still differs")[2]
+        self.assertIn("Main: has a bypass for admins", again)
+        self.assertNotIn("allow_merge_commit", again)
+        self.assertFalse(self.example["settings"][""]["allow_merge_commit"])
 
     def test_a_change_that_github_ignores_is_not_a_match(self):
         self.example["settings"][""]["allow_merge_commit"] = True
         self.github.ignores_writes = True
         code, report = self.run_script("--apply")
         self.assertEqual(code, 1)
-        self.assertIn("example: applied, and still differs", report)
+        self.assertIn("example: read again, and still differs", report)
 
     def test_a_bypass_list_that_the_login_cannot_see_is_not_a_match(self):
         del self.ruleset("Main")["bypass_actors"]

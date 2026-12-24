@@ -14,7 +14,8 @@ DATA = Path(__file__).parents[1] / "rulesets"
 REPOSITORIES = json.loads((DATA / "repositories.json").read_text(encoding="utf-8"))
 # GitHub matches a branch name's letter case, and the owner's branches are lowercase.
 RULES = json.loads((DATA / "rules.json").read_text(encoding="utf-8").replace("{owner}", OWNER.lower()))
-# Only GitHub Actions can report a required check, so nobody can fake one with a token.
+# Naming the GitHub Actions app stops a personal token or another app from reporting a required check. A workflow's own
+# token still can.
 GITHUB_ACTIONS = 15368
 
 
@@ -35,20 +36,28 @@ def api(repository: str, path: str, method: str = "GET", body: dict | None = Non
               *(["--input", "-"] if body else []), body=body)
 
 
+def checks_rule(ruleset: dict) -> dict | None:
+    return next((rule for rule in ruleset["rules"] if rule["type"] == "required_status_checks"), None)
+
+
 def required_checks(ruleset: dict) -> list[dict]:
     """Gives the ruleset's own list, so adding to it changes the ruleset."""
-    return next((rule["parameters"]["required_status_checks"] for rule in ruleset["rules"]
-                 if rule["type"] == "required_status_checks"), [])
+    rule = checks_rule(ruleset)
+    return rule["parameters"]["required_status_checks"] if rule else []
 
 
 def wanted_rulesets(repository: str) -> list[dict]:
-    """Gives the shared rulesets with the repository's own required checks."""
+    """Gives the shared rulesets with the repository's own required checks, and the extra ones it asks for."""
     main, *others = deepcopy(RULES["rulesets"])
-    required_checks(main).extend({"context": name, "integration_id": GITHUB_ACTIONS}
-                                 for name in REPOSITORIES[repository]["required_checks"])
-    if REPOSITORIES[repository].get("release_branches"):
-        others.append({**deepcopy(main), "name": "Release Branches",
-                       "conditions": {"ref_name": {"include": ["refs/heads/release/*"], "exclude": []}}})
+    asked = REPOSITORIES[repository]
+    own_checks = [{"context": name, "integration_id": GITHUB_ACTIONS} for name in asked["required_checks"]]
+    required_checks(main).extend(own_checks)
+    if asked.get("release_branches"):
+        release = {**deepcopy(main), "name": "Release Branches",
+                   "conditions": {"ref_name": {"include": ["refs/heads/release/*"], "exclude": []}}}
+        # `Leak guard` runs only on a pull request, so no commit has every check when the branch is created.
+        checks_rule(release)["parameters"]["do_not_enforce_on_create"] = True
+        others.append(release)
     return [main, *others]
 
 
@@ -103,13 +112,15 @@ def compare_rulesets(repository: str, removable: list[str]) -> tuple[list[str], 
             continue
         path = f"rulesets/{live.pop(name)}"
         found = api(repository, path)
-        listed = {check["context"] for check in required_checks(wanted)}
-        for check in required_checks(found):
-            if check["context"] not in {*listed, *removable}:
-                # A write replaces the whole ruleset, so it must repeat the check to keep it.
-                required_checks(wanted).append(check)
-                lines.append(f"{name}: requires `{check['context']}`, which `repositories.json` doesn't list. "
-                             f"`--apply` keeps it, unless you add `--remove-check \"{check['context']}\"`")
+        decided = {*removable, *(check["context"] for check in required_checks(wanted))}
+        kept = [check for check in required_checks(found) if check["context"] not in decided]
+        # A write replaces the whole ruleset, so it must repeat each check to keep it.
+        if kept and not checks_rule(wanted):
+            wanted["rules"].append(deepcopy(checks_rule(found)))
+            required_checks(wanted).clear()
+        required_checks(wanted).extend(kept)
+        lines += [f"{name}: requires `{check['context']}`, which the rules here don't list. `--apply` keeps it, "
+                  f"unless you add `--remove-check \"{check['context']}\"`" for check in kept]
         differences = compare(ruleset_facts(found), ruleset_facts(wanted))
         if differences:
             lines += [f"{name}: {line}" for line in differences]
@@ -153,9 +164,12 @@ def check_repository(repository: str, apply: bool, removable: list[str]) -> bool
     if not apply or not writes:
         return not lines
     for path, method, body in writes:
-        api(repository, path, method, body)
+        try:
+            api(repository, path, method, body)
+        except Failed as failure:
+            print(f"{repository}: couldn't change {(body or {}).get('name') or path or 'settings'}. {failure}")
     lines, _ = read()
-    print(f"{repository}: applied, and {'still differs' if lines else 'now matches'}", *lines, sep="\n  - ")
+    print(f"{repository}: read again, and {'still differs' if lines else 'now matches'}", *lines, sep="\n  - ")
     return not lines
 
 
@@ -164,10 +178,10 @@ def main(arguments: list[str]) -> int:
     parser.add_argument("repositories", nargs="*", help="the repositories to read, or all of them when you name none")
     parser.add_argument("--apply", action="store_true", help="change each repository that differs")
     parser.add_argument("--remove-check", action="append", default=[], metavar="NAME",
-                        help="with --apply, stop requiring a check that repositories.json doesn't list")
+                        help="with --apply and a repository, stop requiring a check that the rules don't list")
     options = parser.parse_args(arguments)
-    if options.remove_check and not options.apply:
-        parser.error("--remove-check needs --apply")
+    if options.remove_check and not (options.apply and options.repositories):
+        parser.error("--remove-check needs --apply and the name of a repository")
 
     owned = {repository["name"]: repository for repository in gh(
         "repo", "list", OWNER, "--limit", "1000", "--json", "name,visibility,isArchived,isFork")}
