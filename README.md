@@ -27,7 +27,7 @@ A file is untidy when `jb cleanupcode` would change it. Each untidy file counts 
 | A changed file in `.github/workflows/` or `.github/actions/` | Passes, and the comment names it |
 | A build that fails, or a tool that doesn't finish | Fails |
 | A base branch whose build doesn't finish, such as after a failed package download or a crash | Fails, and the comment asks you to run the job again |
-| A base branch that doesn't compile, or whose `global.json` no installed .NET SDK satisfies | Passes when nothing else in this table fails. The comment lists the findings, which don't block. |
+| A base branch that doesn't compile, whose only solution files are in folders, or whose `global.json` no installed .NET SDK satisfies | Passes when nothing else in this table fails. The comment lists the findings, which don't block. |
 | A base branch with no solution file | Every finding is new |
 | A pull request that changes no .NET file, workflow, or file in `.github/actions/` | Passes, with no comment |
 
@@ -50,7 +50,7 @@ Commit each project's `packages.lock.json` if it has one. The build restores in 
 - The check pairs compiler and inspection findings by file, rule, and flagged text, and it ignores line numbers. The flagged text is the code that the tool points at. A pull request can fix one finding and add another with the same rule and text in the same file. The check reads that as a moved line and passes it.
 - When a pull request edits the flagged text of an old finding, the finding counts as new.
 - A finding that moves to another file counts as new, unless Git reads the move as a rename of the whole file.
-- The check reads a base branch as broken code only when each build error is in a `.cs` file, or has a compiler, SDK, NuGet, or MSBuild code for a mistake in the repository. Any other error counts as a build that didn't finish.
+- The check reads a base branch as broken code when each build error is in a `.cs` file, or has a compiler, SDK, NuGet, or MSBuild code for a mistake in the repository. A base branch whose only solution files are in folders, or whose `global.json` no installed .NET SDK satisfies, also reads as broken code. Any other error counts as a build that didn't finish.
 - Some mistakes give an error like that on every run, such as a package source that no longer exists. The base branch then blocks its own repair, and an owner must lift the required check to merge it.
 - When a package source is down and NuGet reports only that a package doesn't exist, the base branch reads as broken code. New findings then pass, and the comment says that it couldn't compare them.
 - The check ignores a repository's own `.editorconfig`, `.globalconfig`, and `.DotSettings` files in every folder. It also turns off `TreatWarningsAsErrors` and `WarningsAsErrors`, so an old warning can't stop the build.
