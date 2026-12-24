@@ -170,7 +170,10 @@ class HookTests(RepositoryTest):
                  f"and what to do about it:\n{KEY_HEADER}")
         self.git("push", "origin", f"HEAD:refs/heads/{HANDLE.lower()}/notes")
         self.assertIn(f"refs/heads/{HANDLE.lower()}/notes", self.git("ls-remote", "origin"))
-        # A second push reads only its own commits.
+        # An old leak on the remote doesn't block a later push.
+        self.commit("Old leak", {"old.txt": f"{DRIVE}\n"})
+        self.git("push", "--no-verify", "origin", "HEAD:refs/heads/main")
+        self.commit("Added a file", {"b.txt": "two\n"})
         self.git("push", "origin", "HEAD:refs/heads/main")
         self.git("push", "origin", f":refs/heads/{HANDLE.lower()}/notes")
 
