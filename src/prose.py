@@ -1,5 +1,6 @@
 """Runs Vale on the base commit and on the pull request, compares the findings, applies the gate, and writes the
-comment. It works in `prose-quality/` in the runner's temporary folder.
+comment. For an issue, it reads only the title and the description. It works in `prose-quality/` in the runner's
+temporary folder.
 """
 
 import json
@@ -14,12 +15,14 @@ from pathlib import Path
 from checks import (
     RED, Change, Context, Finding, Side, Verdict, badge, badges, blocking, compare, details, finding_lines,
     fix_request, log, parse_suppressions, passed, plural, publish, read, read_moves, run_context,
-    suppression_lines, text, to_read)
+    run_page, suppression_lines, text, to_read)
 from leaks import DEPENDABOT
 
-# A finding in a file of the repository, or in the pull request's title or description.
+# A finding in a file of the repository, or in the title or description of a pull request or an issue.
 FILES, PULL = "files", "pull"
 TITLE, DESCRIPTION = "title.md", "description.md"
+# The authors whose issues the check reads.
+TEAM = ("OWNER", "MEMBER", "COLLABORATOR")
 # These files decide what the check reads, and which rules it applies.
 OWN_FILES = (".vale.ini", ".github/workflows/prose_quality.yml", ".github/actions/prose-quality/",
              # The shared check runs its own copy of these on a pull request to its own repository.
@@ -224,7 +227,27 @@ def report(out: Path) -> int:
     return 0 if verdict and verdict.passes else 1
 
 
+def issue(out: Path) -> int:
+    """Checks an issue, which has no gate. Leaves a comment only when there is an error or a warning to fix."""
+    # GitHub lets only the author and these people edit an issue, so this covers every editor too.
+    if json.loads(read(out / "api.json"))["author_association"] not in TEAM:
+        print("The check reads only an issue from the owner, a member, or a collaborator.")
+        return 0
+    lint_text(out)
+    findings = read_text(out)
+    log(compare(Side([]), Side(findings), Change()))
+    if found := blocking(findings):
+        # The first line marks the comment, so a later run can find it.
+        (out / "comment.md").write_text("\n".join([
+            "<!-- prose-quality -->", f"### Prose quality: {len(found):,} to fix", "",
+            *finding_lines([placed(finding) for finding in found], run_context("")), "",
+            "<sub>Edit the issue to run the check again. This comment disappears when nothing is left to fix. · "
+            "[The rules](https://github.com/HaydenReeve/.github#prose-rules) · "
+            f"[Workflow run]({run_page()})</sub>", ""]), encoding="utf-8", newline="\n")
+    return 0
+
+
 if __name__ == "__main__":
     sys.stdout.reconfigure(encoding="utf-8")
     folder = Path(os.environ["RUNNER_TEMP"]) / "prose-quality"
-    sys.exit(lint(folder) if sys.argv[1:] == ["lint"] else report(folder))
+    sys.exit({"lint": lint, "issue": issue}.get("".join(sys.argv[1:]), report)(folder))
