@@ -229,7 +229,7 @@ def text(value: str) -> str:
 
 
 def badge(label: str, message: str, colour: str, link: str) -> str:
-    image = f"https://img.shields.io/badge/{label}-{quote(message)}-{colour}?labelColor=30363d&style=flat"
+    image = f"https://img.shields.io/badge/{quote(label)}-{quote(message)}-{colour}?labelColor=30363d&style=flat"
     return f"[![{label}: {message}]({image})]({link})"
 
 
@@ -294,6 +294,19 @@ def results(verdict: Verdict, new: list[Finding], context: Context) -> list[str]
 
 def fold(summary: str, lines: list[str]) -> list[str]:
     return [f"<details><summary>{summary}</summary>", "", *lines, "", "</details>", ""]
+
+
+def run_page() -> str:
+    env = os.environ
+    return f"{env['GITHUB_SERVER_URL']}/{env['GITHUB_REPOSITORY']}/actions/runs/{env['GITHUB_RUN_ID']}"
+
+
+def publish(out: Path, body: str) -> None:
+    """Leaves the comment for the step that posts it, and shows it on the run's page."""
+    out.mkdir(exist_ok=True)
+    (out / "comment.md").write_text(body, encoding="utf-8")
+    with open(os.environ["GITHUB_STEP_SUMMARY"], "a", encoding="utf-8") as summary:
+        summary.write(body)
 
 
 def markdown(verdict: Verdict, context: Context) -> str:
@@ -382,13 +395,9 @@ def report(out: Path) -> int:
     parts = renames.read_text(encoding="utf-8").split("\0") if renames.exists() else []
     moved = dict(zip(parts[1::3], parts[2::3]))
     verdict = compare(read_side(out / "base"), read_side(out / "head"), moved)
-    repository, sha = f"{env['GITHUB_SERVER_URL']}/{env['GITHUB_REPOSITORY']}", env["GITHUB_SHA"]
-    body = markdown(verdict, Context(env["SOLUTION"], f"{repository}/blob/{sha}",
-                                     f"{repository}/actions/runs/{env['GITHUB_RUN_ID']}", sha))
-    out.mkdir(exist_ok=True)
-    (out / "comment.md").write_text(body, encoding="utf-8")
-    with open(env["GITHUB_STEP_SUMMARY"], "a", encoding="utf-8") as summary:
-        summary.write(body)
+    sha = env["GITHUB_SHA"]
+    blob = f"{env['GITHUB_SERVER_URL']}/{env['GITHUB_REPOSITORY']}/blob/{sha}"
+    publish(out, markdown(verdict, Context(env["SOLUTION"], blob, run_page(), sha)))
 
     # Tool text can hold a workflow command. The runner ignores every command until it reads this random token again.
     token = secrets.token_hex()
