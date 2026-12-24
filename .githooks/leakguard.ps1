@@ -74,7 +74,8 @@ if ($userName) {
 }
 $identityTerms = @($Mode -eq 'ci' ? @() : ($identityTerms | Select-Object -Unique))
 
-# The second address is GitHub's own. Dependabot signs its commits off with it.
+# Dependabot signs its commits off with GitHub's support address, so that address
+# passes too.
 $publicEmail = '(?i)noreply|^support@github\.com$'
 $emailPattern = '[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}'
 $patternRules = [ordered]@{

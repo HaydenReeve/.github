@@ -13,7 +13,7 @@ from checks import GREY, RED, badge, capped, fold, plural, publish, run_page, te
 # Each rule's name for one leak, and for several.
 RULES = {"credential": ("credential", "credentials"), "profile-path": ("user profile path", "user profile paths"),
          "drive-path": ("drive path", "drive paths"), "email": ("email address", "email addresses")}
-# Its descriptions quote release notes from other projects.
+# Dependabot's descriptions quote release notes from other projects.
 DEPENDABOT = "dependabot[bot]"
 PURGE_DOCS = ("https://docs.github.com/en/authentication/keeping-your-account-and-data-secure/"
               "removing-sensitive-data-from-a-repository")
