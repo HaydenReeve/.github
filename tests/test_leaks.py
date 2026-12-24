@@ -181,6 +181,13 @@ exit 0
         found = read_scan(self.scan("main..feature")[1]).leaks
         self.assertEqual([(leak.rule, leak.line) for leak in found], [("profile-path", line) for line in range(1, 6)])
 
+    def test_a_dependabot_sign_off_is_no_leak(self):
+        sign_off = "Signed-off-by: dependabot[bot] <support@github" + ".com>"
+        self.commit(f"Bump a check\n\n{sign_off}", {"a.txt": "two\n"})
+        self.assertEqual(read_scan(self.scan("main..feature")[1]).leaks, [])
+        sha = self.commit(f"Added a page\n\n{sign_off.replace('support', 'not-support')}", {"a.txt": "three\n"})
+        self.assertEqual(read_scan(self.scan("main..feature")[1]).leaks, [leak("email", sha, "message", 3)])
+
     def test_a_merge_counts_only_its_own_changes(self):
         self.git("switch", "-q", "main")
         self.commit("Old leak", {"old.txt": f"{PROFILE}\n"})

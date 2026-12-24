@@ -49,7 +49,7 @@ Commit each project's `packages.lock.json` if it has one. The build restores in 
 
 ## Leak guard
 
-`actions/leak-guard` fails a pull request that contains a leak: a user profile path, a drive path, an email address, or a credential. An email address that contains `noreply` passes. It runs `.githooks/leakguard.ps1`, the same script as the [local hooks](.githooks/README.md). The hooks stop a leak before it leaves your machine. The check catches one from a clone where the hooks didn't run.
+`actions/leak-guard` fails a pull request that contains a leak: a user profile path, a drive path, an email address, or a credential. An email address that contains `noreply` passes, and so does the GitHub support address that Dependabot signs with. It runs `.githooks/leakguard.ps1`, the same script as the [local hooks](.githooks/README.md). The hooks stop a leak before it leaves your machine. The check catches one from a clone where the hooks didn't run.
 
 It reads every commit of the pull request with its message, then the pull request's title and description. GitHub keeps every pushed commit, so a leak that a later commit deletes still fails. The pull request passes after you rewrite the branch without the leak.
 
