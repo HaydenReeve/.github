@@ -265,6 +265,17 @@ class RulesetTests(unittest.TestCase):
         self.assertIn("Release Branches: an extra ruleset, which `--apply` leaves alone", self.run_script("--apply")[1])
         self.assertIn(release, self.example["rulesets"])
 
+    def test_a_version_tag_needs_passed_tests_where_a_repository_asks(self):
+        self.listed["example"]["tested_tags"] = True
+        self.assertIn("Tested Tags: the whole ruleset is missing", self.run_script()[1])
+        self.assertEqual(self.run_script("--apply")[0], 0)
+        tested = self.ruleset("Tested Tags")
+        self.assertEqual((tested["target"], tested["conditions"]["ref_name"]["include"]), ("tag", [VERSIONS]))
+        self.assertEqual((tested["enforcement"], tested["bypass_actors"]), ("active", []))
+        # `Leak guard` never runs on `main`, so a tag that needed it could never be created.
+        self.assertEqual(self.required("Tested Tags"), ["Unit tests"])
+        self.assertIs(tested["rules"][-1]["parameters"]["do_not_enforce_on_create"], False)
+
     def test_a_refused_change_is_named_and_the_rest_still_happens(self):
         self.ruleset("Main")["bypass_actors"] = [{**ADMINS, "bypass_mode": "always"}]
         self.example["settings"][""]["allow_merge_commit"] = True

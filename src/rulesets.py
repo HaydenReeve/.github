@@ -58,6 +58,10 @@ def wanted_rulesets(repository: str) -> list[dict]:
         # `Leak guard` runs only on a pull request, so no commit has every check when the branch is created.
         checks_rule(release)["parameters"]["do_not_enforce_on_create"] = True
         others.append(release)
+    if asked.get("tested_tags"):
+        tested = deepcopy(RULES["tested_tags"])
+        required_checks(tested).extend(own_checks)
+        others.append(tested)
     return [main, *others]
 
 

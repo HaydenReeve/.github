@@ -2,7 +2,9 @@ name: House
 
 on:
   pull_request:
+  ## A version tag needs `House tests` on its commit, so the job runs on `main` too.
   push:
+    branches: [main]
     tags:
       - "v[0-9]+.[0-9]+.[0-9]+"
 

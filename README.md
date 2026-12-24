@@ -121,6 +121,7 @@ It needs Python 3.11 or later, and the [GitHub CLI](https://cli.github.com) with
 - `rulesets/rules.json` holds the rulesets, the merge settings, and the security settings. The main branch requires the `Leak guard` check everywhere. In a branch name, `{owner}` stands for the owner's handle in lowercase.
 - `rulesets/repositories.json` lists each public repository with the other checks it requires. A repository can also ask for these:
   - `"release_branches": true` protects `release/*` branches with the rules of the main branch.
+  - `"tested_tags": true` adds the Tested Tags ruleset. It has no bypass, and tells GitHub to refuse a version tag until the checks in `required_checks` pass on its commit. Run each of them on pushes to `main` first, or GitHub refuses every version tag there. `.github` uses it, because the other repositories take its version tags straight away.
 
 ### Apply the rules
 
@@ -146,7 +147,9 @@ The rules can't stop everything, and the command reports only what it reads.
 - An admin can still change a ruleset or turn it off. The report shows that only when somebody runs it.
 - An admin can still move or delete a version tag.
 - GitHub accepts a tag such as `v1.2.3.4`, because its patterns can't match a version exactly.
-- The rules don't stop a version tag on a commit whose tests fail. Dependabot can offer such a tag to other repositories.
+- Without Tested Tags, a version tag can go on a commit whose tests fail.
+- Tested Tags reads the results on the commit, and doesn't check that the commit is on `main`.
+- GitHub's documentation says that a tag ruleset can require checks, but GitHub hasn't refused a tag here yet. Dependabot offers the tag itself to other repositories, so check that `Unit tests` and `House tests` passed on a commit before you tag it.
 - The command reports a ruleset that `rules.json` doesn't have, and never deletes it.
 - It checks the settings in `rules.json` and no others.
 

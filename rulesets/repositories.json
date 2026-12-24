@@ -1,5 +1,5 @@
 {
-  ".github": { "required_checks": ["Unit tests", "House tests"] },
+  ".github": { "required_checks": ["Unit tests", "House tests"], "tested_tags": true },
   "Aseprite-General-Scripts": { "required_checks": [] },
   "ComfyUI-Better-Strings": { "required_checks": [] },
   "WindhawkPal": { "required_checks": ["Unit tests"] },
