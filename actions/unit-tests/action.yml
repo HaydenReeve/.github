@@ -1,0 +1,78 @@
+name: Unit tests
+description: Runs a repository's unit tests, and fails unless they all pass.
+
+inputs:
+  command:
+    description: The command that runs the tests, in Bash. It must fail when a test fails.
+    required: true
+
+runs:
+  using: composite
+  steps:
+    ## A pull request's merge commit has the base branch as its first parent. A push to a branch always runs the tests.
+    ## Markdown in a `tests` folder can be an input to a test, so a change to it runs them too.
+    - name: Find the changed files
+      id: scope
+      shell: bash
+      run: |
+        run=true
+        if [ "$GITHUB_EVENT_NAME" = pull_request ]; then
+          if ! git rev-parse --verify --quiet 'HEAD^2' > /dev/null; then
+            echo "::error::Check out the pull request's merge commit with 'fetch-depth: 2'."
+            exit 1
+          fi
+          if git diff --quiet --no-renames 'HEAD^1' HEAD -- ':(exclude,icase)*.md' \
+            && git diff --quiet --no-renames 'HEAD^1' HEAD -- ':(glob)**/tests/**'; then
+            echo "The pull request changes only Markdown, so the tests don't run."
+            run=false
+          fi
+        fi
+        echo "run=$run" >> "$GITHUB_OUTPUT"
+
+    ## Doesn't run when an earlier step of the job failed. A failed command doesn't stop the job, because the Report
+    ## step decides the result. A test can print anything, so the runner ignores commands in the output. Stopping a test
+    ## that hangs leaves time for the comment, because a job that reaches its own time limit skips every later step.
+    - name: Test
+      id: test
+      if: steps.scope.outputs.run == 'true' && job.status != 'failure'
+      continue-on-error: true
+      shell: bash
+      env:
+        COMMAND: ${{ inputs.command }}
+        LIMIT: 600
+      run: |
+        mkdir -p "$RUNNER_TEMP/unit-tests"
+        log="$RUNNER_TEMP/unit-tests/output.log"
+        marker="unit-tests-$RANDOM$RANDOM"
+        trap 'printf "\n::%s::\n" "$marker"' EXIT
+        echo "::stop-commands::$marker"
+        timeout --kill-after=10 "$LIMIT" bash -eo pipefail -c "$COMMAND" 2>&1 | tee "$log" || {
+          code=$?
+          if [ "$SECONDS" -ge "$LIMIT" ]; then
+            printf '\nThe tests did not finish in %s seconds, so the check stopped them.\n' "$LIMIT" | tee -a "$log"
+          fi
+          exit "$code"
+        }
+
+    ## Applies the gate. It runs after a failed step too, so the comment shows this run's result.
+    - name: Report
+      if: ${{ !cancelled() && steps.scope.outputs.run != 'false' }}
+      shell: bash
+      env:
+        COMMAND: ${{ inputs.command }}
+        OUTCOME: ${{ steps.test.outcome }}
+        PYTHON: ${{ runner.os == 'Windows' && 'python' || 'python3' }}
+        SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+      run: |
+        "$PYTHON" "$GITHUB_ACTION_PATH/../../src/unit_tests.py"
+
+    ## A push has no pull request to comment on, and GitHub gives a pull request from a fork a read-only token. Their
+    ## report appears only in the job summary. With no test to run, this removes the comment that an earlier push left.
+    - name: Comment
+      if: ${{ !cancelled() && github.event.pull_request.head.repo.full_name == github.repository }}
+      continue-on-error: true
+      uses: marocchino/sticky-pull-request-comment@c3e6139e1aa911ef0265c0fbefdcf036f68acdfe # v4.0.2
+      with:
+        header: unit-tests
+        path: ${{ steps.scope.outputs.run != 'false' && format('{0}/unit-tests/comment.md', runner.temp) || '' }}
+        delete: ${{ steps.scope.outputs.run == 'false' }}

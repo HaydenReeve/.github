@@ -10,6 +10,12 @@ on:
 
 permissions:
   contents: read
+  pull-requests: write
+
+## A newer push to a pull request cancels the older run. The newest run then writes the comment.
+concurrency:
+  group: unit-tests-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: true
 
 jobs:
   unit:
@@ -17,9 +23,11 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
+      ## The check compares the pull request's merge commit with its first parent.
       - name: Check out
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          fetch-depth: 2
           persist-credentials: false
 
       - name: Set up .NET
@@ -40,5 +48,14 @@ jobs:
           tar --extract --file gitleaks.tar.gz gitleaks
           echo "$RUNNER_TEMP/gitleaks" >> "$GITHUB_PATH"
 
-      - name: Test
+      ## Runs after a failed setup step too, so the comment says that the tests didn't start.
+      - name: Check
+        if: ${{ !cancelled() }}
+        uses: ./actions/unit-tests
+        with:
+          command: python3 -m unittest discover -s tests
+
+      ## The check above comes from the pull request, which can break it, so its pass proves nothing here. Once a
+      ## release has the check, call that version in place of both steps.
+      - name: Test without the check
         run: python3 -m unittest discover -s tests

@@ -66,6 +66,60 @@ Commit each project's `packages.lock.json` if it has one. The build restores in 
 - A `global.json` file must allow the .NET 10 SDK, because an older one can't install the JetBrains tools.
 - In a repository with several solutions, a pull request that renames the checked one compares it with the first solution on the base branch.
 
+## Unit tests
+
+`actions/unit-tests` fails a pull request unless all the repository's unit tests pass, and its comment names each test that failed.
+
+| Result | Outcome |
+| --- | --- |
+| A failing test, even one that also fails on the base branch | Fails |
+| A command that stops with an error, such as a build that fails | Fails, and the comment shows the end of the output |
+| Tests that don't finish in 10 minutes | Fails, and the comment shows the end of the output |
+| A run that doesn't find a test, or skips them all | Fails |
+| An earlier step of the job that fails, such as a tool that doesn't install | Fails |
+| A pull request that changes only Markdown outside a `tests` folder | Passes without running the tests, and has no comment |
+
+Each run posts one comment, and later runs update it. A push to a branch always runs the tests. Its report is only in the job summary, and so is the report of a pull request from a fork.
+
+### Use it
+
+Your workflow chooses the runner and installs the tools, and the shared action does the rest.
+
+First, create `.github/actions/unit-tests/action.yml`, with the newest tag of this repository as the version and the command that runs your tests.
+
+```yaml
+name: Unit tests
+description: Runs the shared check on this repository. The version appears only here.
+
+runs:
+  using: composite
+  steps:
+    - uses: HaydenReeve/.github/actions/unit-tests@<version>
+      with:
+        command: dotnet test
+```
+
+The command runs in Bash on both Linux and Windows. It can have several lines, and stops at the first one that fails.
+
+Then copy [`.github/workflows/tests.yml`](.github/workflows/tests.yml) and fit it to your repository:
+
+1. Remove `workflow_call` and its comment, unless your release calls this workflow. If it does, give the calling job the `pull-requests: write` permission.
+2. Replace the steps between `Check out` and `Check` with the ones that install your tools. On Windows, `runs-on` is `windows-latest`.
+3. End the `Check` step with `uses: ./.github/actions/unit-tests`, without a `with`.
+4. Remove the step after `Check`. Only this repository needs it, because its pull requests can change the check itself.
+5. If the setup is slow, raise `timeout-minutes`. The job needs time for the setup, 10 minutes of tests, and the comment.
+
+Next, list `/.github/actions/unit-tests` under `directories` in `.github/dependabot.yml`. Dependabot then updates the version, as it does for the other checks in [`sts2-ludicrous-speed`](https://github.com/HaydenReeve/sts2-ludicrous-speed). Last, after you merge the workflow, require the `Unit tests` check. In this repository, add it to your repository's `required_checks` in `rulesets/repositories.json`, then [apply the rules](#apply-the-rules).
+
+### Limits
+
+- The check counts passing tests in the output of `unittest`, `dotnet test`, `vale test`, and Playwright. It also reads a tool that prints `pass <name>` or `FAIL <name>` for each test, where the name is one word. Any other tool's run fails until `src/unit_tests.py` can read it.
+- The command must fail when a test fails. If it doesn't, the check blocks only when it can read the failing test's name in the output.
+- When GitHub cancels the job, or the `Check out` step fails, the comment from the last run stays. The merge is still blocked.
+- The comment shows the end of the output to everyone who can read the repository. GitHub hides a secret in the job log and not in a comment, so don't give the tests a secret.
+- A pull request can delete or skip a test, or change the command. The diff shows it to the reviewer.
+- A test that reads Markdown outside a `tests` folder doesn't run for a pull request that changes only that Markdown.
+
 ## Leak guard
 
 `actions/leak-guard` fails a pull request that contains a leak: a user profile path, a drive path, an email address, or a credential. An email address that contains `noreply` passes, and so does the GitHub support address that Dependabot signs with. It runs `.githooks/leakguard.ps1`, the same script as the [local hooks](.githooks/README.md). The hooks stop a leak before it leaves your machine. The check catches one from a clone where the hooks didn't run.
@@ -233,6 +287,7 @@ The repository's leak guard blocks commits and pushes that contain personal or m
 ## Layout
 
 - `actions/code-quality/` holds the action, the script that runs the tools, and the .NET rules. Repositories call the action by this path, so it stays here.
+- `actions/unit-tests/` holds the action that runs a repository's unit tests.
 - `actions/leak-guard/` holds the action that runs the leak guard on a pull request.
 - `rulesets/` holds the rules for every repository, and `src/rulesets.py` reports and applies them.
 - `src/` also holds a Python module for each check, which applies its gate and writes its comment.
