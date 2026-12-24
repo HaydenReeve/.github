@@ -1,0 +1,58 @@
+name: Leak guard
+description: Fails a pull request when any of its commits, its title, or its description contains a leak.
+
+runs:
+  using: composite
+  steps:
+    ## A pull request's merge commit has the base branch as its first parent and the pull request as its second. The
+    ## pull request's text goes in a file, so no step ever runs it.
+    - name: Find the pull request's commits
+      shell: bash
+      run: |
+        if [ "$(git rev-parse --is-shallow-repository)" = true ] \
+          || ! git rev-parse --verify --quiet 'HEAD^2' > /dev/null; then
+          echo "::error::Check out the pull request's merge commit with 'fetch-depth: 0'."
+          exit 1
+        fi
+        mkdir -p "$RUNNER_TEMP/leak-guard"
+        jq -r '.pull_request | .title, .body // ""' "$GITHUB_EVENT_PATH" > "$RUNNER_TEMP/leak-guard/text"
+
+    - name: Install gitleaks
+      shell: bash
+      env:
+        VERSION: 8.30.1
+        SHA256: 551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb
+      run: |
+        cd "$RUNNER_TEMP/leak-guard"
+        curl --fail --silent --show-error --location --retry 3 --output gitleaks.tar.gz \
+          "https://github.com/gitleaks/gitleaks/releases/download/v$VERSION/gitleaks_${VERSION}_linux_x64.tar.gz"
+        echo "$SHA256  gitleaks.tar.gz" | sha256sum --check
+        tar --extract --file gitleaks.tar.gz gitleaks
+
+    ## Each scan leaves a log of rules and locations. The guard never prints the text it matched.
+    - name: Scan
+      continue-on-error: true
+      shell: bash
+      run: |
+        out="$RUNNER_TEMP/leak-guard"
+        export PATH="$out:$PATH"
+        guard() { pwsh -NoProfile -File "$GITHUB_ACTION_PATH/../../.githooks/leakguard.ps1" ci "$@" 2>&1; }
+        guard 'HEAD^1' > "$out/old.log" || true
+        guard 'HEAD^1..HEAD^2' "$out/text" > "$out/new.log" || true
+
+    ## Applies the gate. It runs after any failed step too, so the comment never shows an older result.
+    - name: Report
+      if: ${{ !cancelled() }}
+      shell: bash
+      env:
+        AUTHOR: ${{ github.event.pull_request.user.login }}
+      run: python3 "$GITHUB_ACTION_PATH/../../src/leaks.py"
+
+    ## GitHub gives a pull request from a fork a read-only token. Its report appears only in the job summary.
+    - name: Comment
+      if: ${{ !cancelled() && github.event.pull_request.head.repo.full_name == github.repository }}
+      continue-on-error: true
+      uses: marocchino/sticky-pull-request-comment@c3e6139e1aa911ef0265c0fbefdcf036f68acdfe # v4.0.2
+      with:
+        header: leak-guard
+        path: ${{ runner.temp }}/leak-guard/comment.md
