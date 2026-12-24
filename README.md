@@ -184,7 +184,7 @@ It needs Python 3.11 or later, and the [GitHub CLI](https://cli.github.com) with
 - `rulesets/rules.json` holds the rulesets, the merge settings, and the security settings. The main branch requires the `Leak guard` check everywhere. In a branch name, `{owner}` stands for the owner's handle in lowercase.
 - `rulesets/repositories.json` lists each public repository with the other checks it requires. A repository can also ask for these:
   - `"release_branches": true` protects `release/*` branches with the rules of the main branch.
-  - `"tested_tags": true` adds the Tested Tags ruleset. It has no bypass, and tells GitHub to refuse a version tag until the checks in `required_checks` pass on its commit. Run each of them on pushes to `main` first, or GitHub refuses every version tag there. `.github` uses it, because the other repositories take its version tags straight away.
+  - `"tested_tags": ["Unit tests"]` adds the Tested Tags ruleset. It has no bypass, and tells GitHub to refuse a version tag until the checks in this list pass on its commit. List only checks that run on pushes to `main`, or GitHub refuses every version tag there. `Prose quality` and `Leak guard` run only on pull requests. `.github` uses it, because the other repositories take its version tags straight away.
 
 ### Apply the rules
 

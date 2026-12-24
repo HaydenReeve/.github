@@ -266,13 +266,14 @@ class RulesetTests(unittest.TestCase):
         self.assertIn(release, self.example["rulesets"])
 
     def test_a_version_tag_needs_passed_tests_where_a_repository_asks(self):
-        self.listed["example"]["tested_tags"] = True
+        # A pull request also needs a check that never runs on `main`, so a tag can't need it.
+        self.listed["example"] = {"required_checks": ["Unit tests", "Prose quality"], "tested_tags": ["Unit tests"]}
         self.assertIn("Tested Tags: the whole ruleset is missing", self.run_script()[1])
         self.assertEqual(self.run_script("--apply")[0], 0)
         tested = self.ruleset("Tested Tags")
         self.assertEqual((tested["target"], tested["conditions"]["ref_name"]["include"]), ("tag", [VERSIONS]))
         self.assertEqual((tested["enforcement"], tested["bypass_actors"]), ("active", []))
-        # `Leak guard` never runs on `main`, so a tag that needed it could never be created.
+        self.assertCountEqual(self.required("Main"), ["Leak guard", "Unit tests", "Prose quality"])
         self.assertEqual(self.required("Tested Tags"), ["Unit tests"])
         self.assertIs(tested["rules"][-1]["parameters"]["do_not_enforce_on_create"], False)
 
