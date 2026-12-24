@@ -1,0 +1,43 @@
+diff --git a/src/App/Faults.cs b/src/App/Faults.cs
+index e760484..dd03928 100644
+--- a/src/App/Faults.cs
++++ b/src/App/Faults.cs
+@@ -18,6 +18,6 @@ public static class Faults
+ 
+     public static string Name(int number)
+     {
+-        return number.ToString().ToString();
++        return number.ToString();
+     }
+ }
+diff --git a/src/App/Old.cs b/src/App/Old.cs
+index 27437f7..f8797c6 100644
+--- a/src/App/Old.cs
++++ b/src/App/Old.cs
+@@ -4,11 +4,11 @@ public static class Old
+ {
+     public static int Length(string? name)
+     {
+-        return  name.Length;
++        return name.Length;
+     }
+ 
+     public static string Name(int number)
+     {
+-        return number.ToString().ToString();
++        return number.ToString();
+     }
+ }
+diff --git a/src/App/Untidy.cs b/src/App/Untidy.cs
+index 1184712..b9daba6 100644
+--- a/src/App/Untidy.cs
++++ b/src/App/Untidy.cs
+@@ -4,7 +4,7 @@ public static class Untidy
+ {
+     private static int Second(int number)
+     {
+-        var next = number + 1;
++        int next = number + 1;
+         return next * next;
+     }
+ 

@@ -32,6 +32,16 @@ if [ ! -f "$SOLUTION" ]; then
   exit 1
 fi
 
+## This commit doesn't build when its `global.json` rules out every installed SDK.
+if ! dotnet --version > /dev/null; then
+  echo "error : No installed .NET SDK meets the version in global.json." > "$out/build.log"
+  exit 1
+fi
+
+## No tool reads a project that the solution leaves out. The report fails the check for each one.
+comm -23 <(git --icase-pathspecs -c core.quotePath=false ls-files '*.csproj' | sort) \
+  <(dotnet sln "$SOLUTION" list | tr '\\' '/' | tr --delete '\r' | sort) > "$out/outside"
+
 ## Removes every rule file in the repository, because one in a folder would override the shared rules there.
 git --icase-pathspecs rm -r --quiet --ignore-unmatch -- \
   '*.editorconfig' '*.globalconfig' '*.dotsettings' '*.dotsettings.user'

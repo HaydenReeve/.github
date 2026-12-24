@@ -1,0 +1,272 @@
+{
+ "runs": [
+  {
+   "invocations": [
+    {
+     "executionSuccessful": true
+    }
+   ],
+   "results": [
+    {
+     "ruleId": "CSharpWarnings::CS8602",
+     "ruleIndex": 0,
+     "level": "error",
+     "message": {
+      "text": "Dereference of a possibly null reference"
+     },
+     "locations": [
+      {
+       "physicalLocation": {
+        "artifactLocation": {
+         "uri": "src/App/Old.cs",
+         "uriBaseId": "solutionDir",
+         "index": 0
+        },
+        "region": {
+         "startLine": 7,
+         "startColumn": 16,
+         "endLine": 7,
+         "endColumn": 20,
+         "charOffset": 106,
+         "charLength": 4
+        }
+       }
+      }
+     ],
+     "partialFingerprints": {
+      "contextRegionHash/v1": "1766CA1A25897AA3B1713A79E545FAA0E536A1F0F81DDC04AB11AA2484DF7FBC",
+      "primaryLocationLineHash": "ed87fd10478a6b47:1"
+     },
+     "properties": {
+      "tags": [
+       "C#",
+       ".NET 10.0"
+      ]
+     }
+    },
+    {
+     "ruleId": "RedundantToStringCall",
+     "ruleIndex": 1,
+     "level": "warning",
+     "message": {
+      "text": "Redundant 'Object.ToString()' call"
+     },
+     "locations": [
+      {
+       "physicalLocation": {
+        "artifactLocation": {
+         "uri": "src/App/Old.cs",
+         "uriBaseId": "solutionDir",
+         "index": 0
+        },
+        "region": {
+         "startLine": 12,
+         "startColumn": 33,
+         "endLine": 12,
+         "endColumn": 44,
+         "charOffset": 206,
+         "charLength": 11
+        }
+       }
+      }
+     ],
+     "partialFingerprints": {
+      "contextRegionHash/v1": "C3E487136D5B3E22C52463976EFCF56391A9E70A3472E08D6CA208D761EB365C",
+      "primaryLocationLineHash": "6bcbf92de5d9d561:1"
+     },
+     "properties": {
+      "tags": [
+       "C#",
+       ".NET 10.0"
+      ]
+     }
+    },
+    {
+     "ruleId": "UnusedMember.Global",
+     "ruleIndex": 2,
+     "level": "note",
+     "message": {
+      "text": "Method 'Length' is never used"
+     },
+     "locations": [
+      {
+       "physicalLocation": {
+        "artifactLocation": {
+         "uri": "src/App/Old.cs",
+         "uriBaseId": "solutionDir",
+         "index": 0
+        },
+        "region": {
+         "startLine": 5,
+         "startColumn": 23,
+         "endLine": 5,
+         "endColumn": 29,
+         "charOffset": 64,
+         "charLength": 6
+        }
+       }
+      }
+     ],
+     "partialFingerprints": {
+      "contextRegionHash/v1": "5F735A68F6281BE19D7EB8A20BF6C660419F247AD3DA5F1285F949AB6DCF6525",
+      "primaryLocationLineHash": "2549efed471d5e17:1"
+     },
+     "properties": {
+      "tags": [
+       "C#",
+       ".NET 10.0"
+      ]
+     }
+    },
+    {
+     "ruleId": "UnusedMember.Global",
+     "ruleIndex": 2,
+     "level": "note",
+     "message": {
+      "text": "Method 'Name' is never used"
+     },
+     "locations": [
+      {
+       "physicalLocation": {
+        "artifactLocation": {
+         "uri": "src/App/Old.cs",
+         "uriBaseId": "solutionDir",
+         "index": 0
+        },
+        "region": {
+         "startLine": 10,
+         "startColumn": 26,
+         "endLine": 10,
+         "endColumn": 30,
+         "charOffset": 151,
+         "charLength": 4
+        }
+       }
+      }
+     ],
+     "partialFingerprints": {
+      "contextRegionHash/v1": "859FBA284A0A2FD17BC81B32A78E6E93F347356B351DEB8FCBBE051D3DD96FE0",
+      "primaryLocationLineHash": "823f4fdf894b13a4:1"
+     },
+     "properties": {
+      "tags": [
+       "C#",
+       ".NET 10.0"
+      ]
+     }
+    },
+    {
+     "ruleId": "UnusedMember.Global",
+     "ruleIndex": 2,
+     "level": "note",
+     "message": {
+      "text": "Method 'Next' is never used"
+     },
+     "locations": [
+      {
+       "physicalLocation": {
+        "artifactLocation": {
+         "uri": "src/App/Tidy.cs",
+         "uriBaseId": "solutionDir",
+         "index": 1
+        },
+        "region": {
+         "startLine": 5,
+         "startColumn": 23,
+         "endLine": 5,
+         "endColumn": 27,
+         "charOffset": 65,
+         "charLength": 4
+        }
+       }
+      }
+     ],
+     "partialFingerprints": {
+      "contextRegionHash/v1": "8C8C5CF9F200D921F6A777D4711A227F46A185A46F78A3E42429832B44AF8484",
+      "primaryLocationLineHash": "e8b34ee265e1b91c:1"
+     },
+     "properties": {
+      "tags": [
+       "C#",
+       ".NET 10.0"
+      ]
+     }
+    },
+    {
+     "ruleId": "UnusedType.Global",
+     "ruleIndex": 3,
+     "level": "note",
+     "message": {
+      "text": "Class 'Old' is never used"
+     },
+     "locations": [
+      {
+       "physicalLocation": {
+        "artifactLocation": {
+         "uri": "src/App/Old.cs",
+         "uriBaseId": "solutionDir",
+         "index": 0
+        },
+        "region": {
+         "startLine": 3,
+         "startColumn": 21,
+         "endLine": 3,
+         "endColumn": 24,
+         "charOffset": 36,
+         "charLength": 3
+        }
+       }
+      }
+     ],
+     "partialFingerprints": {
+      "contextRegionHash/v1": "51BE8DD67DF4E7C374552230E969C6DA6782001E93349992DCDA770B487D2809",
+      "primaryLocationLineHash": "ea4baf3ba4f0ccdf:1"
+     },
+     "properties": {
+      "tags": [
+       "C#",
+       ".NET 10.0"
+      ]
+     }
+    },
+    {
+     "ruleId": "UnusedType.Global",
+     "ruleIndex": 3,
+     "level": "note",
+     "message": {
+      "text": "Class 'Tidy' is never used"
+     },
+     "locations": [
+      {
+       "physicalLocation": {
+        "artifactLocation": {
+         "uri": "src/App/Tidy.cs",
+         "uriBaseId": "solutionDir",
+         "index": 1
+        },
+        "region": {
+         "startLine": 3,
+         "startColumn": 21,
+         "endLine": 3,
+         "endColumn": 25,
+         "charOffset": 36,
+         "charLength": 4
+        }
+       }
+      }
+     ],
+     "partialFingerprints": {
+      "contextRegionHash/v1": "FCA3C95E23486DB77CA3093EA4F250CCA7572E93D036AE97AF6D1FCEB01C810E",
+      "primaryLocationLineHash": "210c4d2685a42cfa:1"
+     },
+     "properties": {
+      "tags": [
+       "C#",
+       ".NET 10.0"
+      ]
+     }
+    }
+   ]
+  }
+ ]
+}

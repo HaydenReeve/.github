@@ -1,0 +1,35 @@
+## ✅ Code quality passes: 6 fixed
+
+[![errors: 0](https://img.shields.io/badge/errors-0-6e7781?labelColor=30363d&style=flat)](https://github.com/o/r/actions/runs/1) [![warnings: 3 −6](https://img.shields.io/badge/warnings-3%20%E2%88%926-1a7f37?labelColor=30363d&style=flat)](https://github.com/o/r/actions/runs/1) [![suggestions: 5 −4](https://img.shields.io/badge/suggestions-5%20%E2%88%924-1a7f37?labelColor=30363d&style=flat)](https://github.com/o/r/actions/runs/1)
+
+This pull request clears 6 findings. Nice work.
+
+### Details
+
+<details><summary>3 findings from before this pull request</summary>
+
+  - [<code>Old.cs:7</code>](https://github.com/o/r/blob/abcdef1234567/src/App/Old.cs#L7) Dereference of a possibly null reference. <code>CS8602</code>
+  - [<code>Old.cs:12</code>](https://github.com/o/r/blob/abcdef1234567/src/App/Old.cs#L12) Redundant 'Object.ToString()' call <code>RedundantToStringCall</code>
+  - [<code>Old.cs:12</code>](https://github.com/o/r/blob/abcdef1234567/src/App/Old.cs#L12) Untidy file. Cleanup changes this line first.
+
+</details>
+
+<details><summary>2 new suggestions</summary>
+
+  - [<code>Tidy.cs:3</code>](https://github.com/o/r/blob/abcdef1234567/src/App/Tidy.cs#L3) Class 'Tidy' is never used <code>UnusedType.Global</code>
+  - [<code>Tidy.cs:5</code>](https://github.com/o/r/blob/abcdef1234567/src/App/Tidy.cs#L5) Method 'Next' is never used <code>UnusedMember.Global</code>
+
+</details>
+
+<details><summary>What this check enforces</summary>
+
+- A new error or warning from the compiler or from inspection fails the check. So does a tidy file that becomes untidy, a failed build, a tool that doesn't finish, or a project outside the solution.
+- A suppression silences a rule, such as with `#pragma warning disable` or `NoWarn`. A new one needs a written reason.
+- A file is untidy when `jb cleanupcode` would change it. Each untidy file counts as one warning, so another formatting problem in it passes.
+- The check runs the same rules on the base branch and on the pull request. A finding that is on both never blocks, even when its line moves. If you edit the code that a compiler or inspection finding points at, the finding counts as new.
+- Each badge shows the total for the whole solution, then any change from the base branch. Suggestions never block.
+- Inspection runs `jb inspectcode`. The rules are in [`HaydenReeve/.github`](https://github.com/HaydenReeve/.github).
+
+</details>
+
+<sub>Checked App.sln at abcdef123 · [Workflow run](https://github.com/o/r/actions/runs/1)</sub>

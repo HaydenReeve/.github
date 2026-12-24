@@ -21,6 +21,11 @@ runs:
         fi
         mkdir -p "$RUNNER_TEMP/code-quality"
         git diff --name-status --find-renames --diff-filter=R -z 'HEAD^1' HEAD > "$RUNNER_TEMP/code-quality/renames"
+        ## The report lists what these changes silence. `--text` reads a file that `.gitattributes` calls binary.
+        git --icase-pathspecs -c core.quotePath=false diff --find-renames --text --unified=1 'HEAD^1' HEAD -- \
+          '*.cs' '*.csproj' '*.props' '*.targets' '*.rsp' > "$RUNNER_TEMP/code-quality/changes.diff"
+        git diff --name-only --no-renames -z 'HEAD^1' HEAD -- .github/workflows .github/actions \
+          > "$RUNNER_TEMP/code-quality/checks"
         ## These files can change a result. A `*` also matches folders.
         covers=('*.cs' '*.csproj' '*.sln' '*.slnx' '*.props' '*.targets' '*.resx' '*.editorconfig' '*.globalconfig'
           '*.dotsettings' '*.ruleset' '*.rsp' '*packages.lock.json' '*global.json' '*nuget.config' '*dotnet-tools.json'
@@ -55,8 +60,8 @@ runs:
         SOLUTION: ${{ inputs.solution }}
       run: bash "$GITHUB_ACTION_PATH/inspect.sh" head HEAD
 
-    ## Goes second, so it can use the packages that the pull request's side downloaded. A failed download here would
-    ## read as a base branch that doesn't build, and nothing would block.
+    ## Goes second, so it can use the packages that the pull request's side downloaded. A failed download here fails the
+    ## check, because nothing then shows which findings are new.
     - name: Inspect the base commit
       if: steps.scope.outputs.run == 'true'
       continue-on-error: true

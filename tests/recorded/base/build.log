@@ -1,0 +1,1 @@
+{root}/src/App/Old.cs(7,17,7,21): warning CS8602: Dereference of a possibly null reference. [{root}/src/App/App.csproj]
