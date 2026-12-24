@@ -149,11 +149,15 @@ Put an identifier in backticks to exempt it, such as `` `color` ``. That works i
 
 ## Development
 
-Run the tests from the repository root, in Git Bash on Windows. They need Git, PowerShell 7, and Python 3.11 or later.
+A test names something that a user would notice, and gives a real input against an expected outcome. Aim for few, strong tests, and remove a test of mechanics once an outcome test covers it. Break the thing that a new test guards, and watch the test fail before you trust it.
+
+Run the tests from the repository root, in Git Bash on Windows. They need Git, gitleaks, PowerShell 7, Python 3.11 or later, and the .NET 10 SDK. A missing tool fails a test.
 
 ```sh
 python -m unittest discover -s tests
 ```
+
+`test_real_tools.py` takes a few minutes, because it builds a small solution and runs the JetBrains tools on it. For a quick run while you work, add `-p test_checks.py`.
 
 The `House` tests need Vale 3.33.1 or later. They install the package with `vale sync`, then run it on short samples.
 
@@ -172,11 +176,11 @@ The repository's leak guard blocks commits and pushes that contain personal or m
 - `actions/code-quality/` holds the action, the script that runs the tools, and the .NET rules. Repositories call the action by this path, so it stays here.
 - `actions/leak-guard/` holds the action that runs the leak guard on a pull request.
 - `src/` holds a Python module for each check, which applies its gate and writes its comment.
-- `tests/` holds the unit tests of the modules and of the scripts that run the tools.
+- `tests/` holds the tests of the checks. `tests/comments/` holds the comments they expect, and `tests/recorded/` holds real output from the .NET tools.
 - `vale/House/` holds the Vale package. Its folder and the released zip are both named `House`.
 - `vale/tests/` holds the tests of the package.
 - `.githooks/` holds the leak guard's script and git hooks.
-- `.github/workflows/` holds the test workflows, the leak guard workflow, and the release.
+- `.github/workflows/` holds the test workflows, the leak guard workflow, and the release. A ruleset requires the `Unit tests` job by that name.
 
 ## Licence
 
