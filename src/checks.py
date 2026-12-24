@@ -106,7 +106,7 @@ class Verdict:
 
     @property
     def known(self) -> list[Finding]:
-        """The new findings, without those from a tool in `unfinished`. Nothing says which of its findings are new."""
+        """The new findings, except from a tool in `unfinished`. The check can't tell which of its findings are new."""
         return [finding for finding in self.new if finding.tool not in self.unfinished]
 
 
@@ -139,7 +139,7 @@ INTERRUPTED = frozenset((
 VERSION = re.compile(r"(?<![\w.])v?\d+(?:\.\d+)+(?:[-+][\w-]+(?:[.+][\w-]+)*)?")
 SARIF_LEVELS = {"error": "error", "warning": "warning", "note": "suggestion"}
 # In one file's part of a `git diff`: its path, the first line shown, and the unchanged lines above the first change.
-# Git ends a path that holds a space with a tab.
+# Git adds a tab after a path that contains a space.
 FIRST_CHANGE = re.compile(r"^\+\+\+ (?:b/)?(.*?)\t?\n@@ -(\d+).*\n((?: .*\n)*)", re.MULTILINE)
 
 
@@ -195,7 +195,7 @@ def parse_inspection(sarif: str, root: Path) -> list[Finding]:
 
 
 def parse_cleanup(diff: str, _root: Path) -> list[Finding]:
-    """Gives each file that cleanup changes one finding. It flags no text, so an untidy file pairs with itself."""
+    """Gives each file that cleanup changes one finding. With `flagged` empty, an untidy file pairs with itself."""
     parts = re.split(r"^(?=diff --git )", diff, flags=re.MULTILINE)
     return [Finding(CLEANUP, change[1], int(change[2]) + change[3].count("\n"), "",
                     "Untidy file. Cleanup changes this line first.", "warning", "", part)
@@ -220,12 +220,12 @@ SUPPRESSIONS = {
         r"Analysis(?:Mode|Level)\w*)(?:=|\b[^>]*>)\s*(?:disable|false|annotations|"
         r"(?:[\w.]+-)?(?:none|AllDisabledByDefault))", re.IGNORECASE)}
 SUPPRESSIONS |= dict.fromkeys((".props", ".targets", ".rsp", ".user"), SUPPRESSIONS[".csproj"])
-# A reason on the suppression's own line, as a second comment or after a dash.
-REASON = re.compile(r"(?://|<!--|\s[-–—]+\s)(.*)")
+# A reason on the suppression's own line, either in a second comment or after a dash.
+REASON = re.compile(r"(?://|<!--|\s[-\u2013\u2014]+\s)(.*)")
 # The arguments of an attribute. Text in quotes can contain a bracket too.
 ARGUMENTS = re.compile(r'(?:"(?:\\.|[^"\\])*"|\([^()"]*\)|[^"()])*')
 JUSTIFICATION = re.compile(r'\bJustification\s*=\s*"((?:\\.|[^"\\])*)"')
-# A line that is a comment. A documentation comment describes the code, and gives no reason.
+# The start of a comment, but not of a documentation comment, which describes the code instead of giving a reason.
 COMMENT = re.compile(r"//(?!/)|#\s")
 # How many lines a reason or an attribute can cover.
 REACH = 20
@@ -321,7 +321,7 @@ def outside(path: str) -> bool:
 def compare(base: Side, head: Side, change: Change) -> Verdict:
     """Pairs each finding with one on the base that has the same tool, level, file, rule, and flagged text."""
     def key(finding: Finding, path: str) -> tuple[str, ...]:
-        # The folder of a package holds its version, which an update changes.
+        # The path of a package contains its version, which an update changes.
         path = VERSION.sub("", path) if outside(path) else path
         return finding.tool, finding.level, path, finding.rule or VERSION.sub("", finding.message), finding.flagged
 
@@ -382,7 +382,7 @@ def badges(verdict: Verdict, context: Context) -> str:
         return badge("build", "failed", RED, context.run)
     if verdict.base_missing:
         return badge("base branch", "no result", RED, context.run)
-    # A side with a missing result gives no fair count to compare with.
+    # A side with a missing result can't give a fair count to compare with.
     comparable = not (verdict.unfinished or verdict.base_broken)
     strip = []
     # The other tools need a build, so there is nothing to count without a compiler result.
@@ -593,7 +593,8 @@ def read_side(folder: Path) -> Side:
     side = "the base branch" if folder.name == "base" else "the pull request"
     for tool, (name, parse) in RESULTS.items():
         try:
-            # Reading bytes keeps a lone carriage return, which would otherwise split a line of the diff in two.
+            # Reading bytes keeps a carriage return without a line feed, which would otherwise split a line of the diff
+            # in two.
             found = parse((folder / name).read_bytes().decode("utf-8-sig", "replace"), root)
             failure = next((error for error in build_errors(found) if not mistake(error)), None)
             if failure and folder.name == "base":

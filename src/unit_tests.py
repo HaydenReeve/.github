@@ -16,7 +16,7 @@ from checks import GREEN, GREY, RED, badge, capped, fold, plural, publish, run_p
 FAILED = re.compile(r"^(?:(?:FAIL|ERROR): (?=\S+ \()|  Failed (?=.* \[.+\]$)|✗ |  \d+\) (?=.* › )|FAIL (?=\S+$))"
                     r"(.+?)(?: \[(?:< )?\d+ m?[smh]\b[^\[\]]*\])?$", re.MULTILINE)
 # The number of tests that passed in the same runners' output. The last one prints a line for each test.
-PASSED = re.compile(r"^Ran (\d+) tests? in |\bPassed: +(\d+)(?:,|$)|(?:^  |— )(\d+) passed\b|^(pass) \S+$",
+PASSED = re.compile(r"^Ran (\d+) tests? in |\bPassed: +(\d+)(?:,|$)|(?:^  |\u2014 )(\d+) passed\b|^(pass) \S+$",
                     re.MULTILINE)
 SKIPPED = re.compile(r"[( ]skipped=(\d+)[,)]|\bSkipped: +(\d+)(?:,|$)|^  (\d+) skipped$", re.MULTILINE)
 # The line where `unittest` prints a character for each result, with a dot for each test that passed.
@@ -49,7 +49,7 @@ def read(outcome: str, output: str) -> Tests:
     passed = sum(1 if "pass" in match.groups() else int(match[match.lastindex]) for match in PASSED.finditer(output))
     skips = list(SKIPPED.finditer(output))
     # `unittest` counts a skipped test in its total. It counts a skipped subtest, or a class that skips itself during
-    # its setup, only as a skip, so the total can be too low, and the dots then give the number. A test that prints can
+    # its setup, only as a skip. The total can then be too low, and the dots give the number. A test that prints can
     # break up the dots or add its own, so a line with more characters than results doesn't count.
     skipped = sum(int(match[1]) for match in skips if match[1])
     dots = "".join(PROGRESS.findall(output))
