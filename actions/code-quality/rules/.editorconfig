@@ -161,8 +161,8 @@ dotnet_style_operator_placement_when_wrapping = beginning_of_line
 
 #### Naming styles ####
 
-# Naming rules. JetBrains inspection reports each name that breaks one, so the compiler's matching rule, `IDE1006`,
-# stays off.
+# Naming rules. JetBrains inspection reports the names that break one, apart from some on COM and P/Invoke types. The
+# compiler's matching rule, `IDE1006`, stays off, because it would report the rest twice.
 
 dotnet_naming_rule.interface_should_be_icase.severity = warning
 dotnet_naming_rule.interface_should_be_icase.symbols = interface
