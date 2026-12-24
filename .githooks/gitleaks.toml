@@ -1,0 +1,6 @@
+# The credential rules for the hooks and the Leak guard check. The guard reads this file and no other gitleaks file or
+# comment. To clear a false match, add an [[allowlists]] entry here:
+# https://github.com/gitleaks/gitleaks#configuration
+
+[extend]
+useDefault = true

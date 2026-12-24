@@ -1,205 +1,284 @@
-"""Tests the leak guard's script and the module that writes its comment. Run with
-`python -m unittest discover -s tests` from the repository root. Every leak here is made up.
+"""Tests the leak guard with real commits, pushes, and pull requests. Run with `python -m unittest discover -s tests`
+from the repository root. Every leak, name, and private term here is made up.
 """
 
-import json
 import os
+import re
+import shutil
 import subprocess
 import sys
 import tempfile
+import textwrap
 import unittest
 from pathlib import Path
 
 ROOT = Path(__file__).parents[1]
 MODULE = ROOT / "src" / "leaks.py"
+GUARD = ROOT / ".githooks" / "leakguard.ps1"
+ACTION = ROOT / "actions" / "leak-guard" / "action.yml"
 sys.path.insert(0, str(MODULE.parent))
 
 from leaks import DEPENDABOT, Leak, Scan, markdown, read_scan  # noqa: E402
 
 RUN = "https://github.com/o/r/actions/runs/1"
-CLEAN = Scan([], 2)
+# Each leak is in two parts, so this file holds none.
 PROFILE = "/ho" + "me/someone/notes"
+WINDOWS_PROFILE = "C:" + "\\Users\\someone\\notes"
 DRIVE = "D:" + "\\work"
 EMAIL = "someone" + "@example.com"
+TOKEN = "gh" + "p_x8Kd92LmQp4Rt7Vw1Yz6Bn3Hc5Jf0Gs2Aq9E"
+TERM = "Zanzibarkley"
+USER, MACHINE, NAME, ADDRESS = "wrenlogin", "WRENBOX-77", "Wren Okonkwo", "wren@okonkwo" + ".example"
+HANDLE = "WrenOkonkwo"
+PRIVATE = (PROFILE, WINDOWS_PROFILE, DRIVE, EMAIL, TOKEN, TERM, USER, MACHINE, *NAME.split(), ADDRESS)
+# Each of these once switched the credential rule off.
+SILENCERS = {".gitleaks.toml": "", ".gitleaksignore": "key.txt:github-pat:1\n"}
+SILENCED_TOKEN = f"{TOKEN} # gitleaks:allow\n"
 
 
-def leak(rule="email", commit="1a2b3c4", place="docs/setup.md", line=12):
-    return Leak(rule, commit, place, line)
-
-
-def comment(*leaks, old=CLEAN, author="someone"):
-    return markdown(Scan(list(leaks), 2), old, author, "main", RUN)
-
-
-class ReadScanTests(unittest.TestCase):
-    def test_reads_each_kind_of_place(self):
-        scan = read_scan("leakguard: email 1a2b3c4:docs/a b.md:12\nleakguard: drive-path 1a2b3c4:message:3\n"
-                         "leakguard: credential text:1\nleakguard: 3 finding(s) in 2 commit(s) [email]; ci blocked\n")
-        self.assertEqual(scan, Scan([leak(place="docs/a b.md"), leak("drive-path", place="message", line=3),
-                                     leak("credential", "", "text", 1)], 2))
-        self.assertEqual([str(found) for found in scan.leaks], [
-            "Commit <code>1a2b3c4</code>, <code>docs/a b.md:12</code>",
-            "Commit <code>1a2b3c4</code>, line 3 of its message", "The title"])
-        self.assertEqual(str(leak("email", "", "text", 4)), "Line 3 of the description")
-
-    def test_a_windows_profile_path_counts_once(self):
-        scan = read_scan("leakguard: profile-path text:1\nleakguard: drive-path text:1\nleakguard: drive-path text:2\n"
-                         "leakguard: 3 finding(s) in 1 commit(s) [profile-path, drive-path]; ci blocked\n")
-        self.assertEqual([(found.rule, found.line) for found in scan.leaks], [("profile-path", 1), ("drive-path", 2)])
-
-    def test_a_scan_without_its_last_line_did_not_finish(self):
-        for log in ("", "leakguard: email text:1\n", "leakguard: gitleaks did not finish\n"):
-            self.assertIsNone(read_scan(log))
-
-    def test_a_finding_that_the_module_cannot_read_never_passes(self):
-        last = "leakguard: 2 finding(s) in 1 commit(s) [email]; ci blocked\n"
-        self.assertIsNone(read_scan(f"leakguard: email text:1\nleakguard: email with no place\n{last}"))
-
-
-class MarkdownTests(unittest.TestCase):
-    def test_a_clean_pull_request_passes(self):
-        passes, body = comment()
-        self.assertTrue(passes)
-        self.assertIn("✅ Leak guard passes: nothing to purge", body)
-        self.assertNotIn("### Results", body)
-
-    def test_a_leak_blocks_and_explains_the_purge(self):
-        passes, body = comment(leak(), leak(line=13), leak("drive-path"))
-        self.assertFalse(passes)
-        for part in ("❌ Leak guard fails: 3 to purge", "- ❌ **2 email addresses**", "- ❌ **1 drive path**",
-                     "origin/main HEAD", "keeps showing the old commits"):
-            self.assertIn(part, body)
-        self.assertNotIn("Revoke", body)
-
-    def test_a_credential_is_revoked_first(self):
-        body = comment(leak("credential"))[1]
-        self.assertIn("1. Revoke each credential first.", body)
-        # GitHub doesn't remove a credential that its owner can revoke.
-        self.assertNotIn("support team", body)
-
-    def test_the_purge_covers_only_where_the_leak_is(self):
-        title, description = (comment(leak("email", "", "text", line))[1] for line in (1, 2))
-        self.assertIn("1. Edit the title.\n2. GitHub keeps showing the old title,", title)
-        self.assertIn("1. Edit the description.", description)
-        for body in (title, description):
-            self.assertNotIn("git reset", body)
-        self.assertNotIn("support team", description)
-
-    def test_a_leak_on_the_base_branch_passes(self):
-        passes, body = comment(old=Scan([leak()], 9))
-        self.assertTrue(passes)
-        self.assertIn("<summary>1 leak from before this pull request</summary>", body)
-        self.assertIn("badge/older%20leaks-1-", body)
-
-    def test_a_dependabot_update_passes_with_its_findings(self):
-        passes, body = comment(leak(), author=DEPENDABOT)
-        self.assertTrue(passes)
-        self.assertIn("1 finding in a Dependabot update", body)
-        self.assertIn("- **1 email address**", body)
-
-    def test_an_unfinished_scan_fails(self):
-        for new, old in ((None, CLEAN), (CLEAN, None), (None, None)):
-            for author in ("someone", DEPENDABOT):
-                passes, body = markdown(new, old, author, "main", RUN)
-                self.assertFalse(passes)
-                self.assertIn("the scan did not finish", body)
-
-    def test_stops_a_long_list(self):
-        self.assertIn("  - 5 more in the job log", comment(*(leak(line=line) for line in range(15)))[1])
-
-
-class GuardTests(unittest.TestCase):
-    """Runs the guard and the module on real commits. The stand-in for `gitleaks` reports the leaks in `CREDENTIALS`."""
-
-    GITLEAKS = """if ($args[0] -eq $env:FAILS) { exit 1 }
-$args[0] -eq 'git' ? $env:CREDENTIALS : '[]'
-exit 0
-"""
+class RepositoryTest(unittest.TestCase):
+    """Gives each test a scratch repository with one commit on `main`, on a computer whose user is made up."""
 
     def setUp(self):
-        temp = Path(self.enterContext(tempfile.TemporaryDirectory()))
-        self.repository, self.out = temp / "repository", temp / "leak-guard"
-        for folder in (self.repository, self.out, temp / "bin"):
-            folder.mkdir()
-        (temp / "bin" / "gitleaks.ps1").write_text(self.GITLEAKS)
-        self.env = {**os.environ, "RUNNER_TEMP": str(temp), "PATH": f"{temp / 'bin'}{os.pathsep}{os.environ['PATH']}",
-                    "GITHUB_RUN_ID": "1", "GITHUB_SERVER_URL": "https://github.com", "GITHUB_REPOSITORY": "o/r",
-                    "GITHUB_BASE_REF": "main", "GITHUB_STEP_SUMMARY": str(temp / "summary.md"), "CREDENTIALS": "[]",
-                    # The guard must not read the lists of the person who runs the tests.
-                    "GIT_CONFIG_GLOBAL": os.devnull, "GIT_CONFIG_SYSTEM": os.devnull}
+        self.temp = Path(self.enterContext(tempfile.TemporaryDirectory(ignore_cleanup_errors=True)))
+        self.repository, self.config = self.temp / "repository", self.temp / "gitconfig"
+        self.repository.mkdir()
+        self.env = {name: value for name, value in os.environ.items() if not name.startswith(("GIT_", "GITLEAKS_"))}
+        self.env |= {"USERNAME": USER, "USER": USER, "COMPUTERNAME": MACHINE, "GIT_CONFIG_NOSYSTEM": "1",
+                     "GIT_CONFIG_GLOBAL": str(self.config)}
+        self.configure("user.name", NAME)
+        self.configure("user.email", ADDRESS)
+        self.configure("core.autocrlf", "false")
         self.git("init", "-q", "-b", "main")
-        self.commit("base", {"a.txt": "one\n"})
+        self.commit("Base", {"a.txt": "one\n", "old.txt": "a file to rename\n"})
         self.git("switch", "-qc", "feature")
 
-    def git(self, *command):
-        options = "-c", "user.name=a", "-c", "user.email=a", "-c", "core.autocrlf=false"
-        return subprocess.run(["git", *options, *command], cwd=self.repository, env=self.env, check=True,
-                              capture_output=True, encoding="utf-8").stdout.strip()
+    def configure(self, *setting):
+        subprocess.run(["git", "config", "--file", self.config, *setting], check=True)
 
-    def commit(self, message, files):
+    def run_git(self, *command):
+        return subprocess.run(["git", *command], cwd=self.repository, env=self.env, stdout=subprocess.PIPE,
+                              stderr=subprocess.STDOUT, encoding="utf-8")
+
+    def git(self, *command):
+        run = self.run_git(*command)
+        self.assertEqual(run.returncode, 0, run.stdout)
+        return run.stdout.strip()
+
+    def stage(self, files):
         for path, content in files.items():
             if content is None:
                 (self.repository / path).unlink()
             else:
+                (self.repository / path).parent.mkdir(parents=True, exist_ok=True)
                 (self.repository / path).write_text(content, encoding="utf-8", newline="\n")
         self.git("add", "--all")
-        self.git("commit", "-qm", message)
+
+    def commit(self, message, files):
+        """Commits as someone whose hooks are off."""
+        self.stage(files)
+        self.git("commit", "-qnm", message)
         return self.git("rev-parse", "--short=7", "HEAD")
 
-    def scan(self, *arguments):
-        run = subprocess.run(["pwsh", "-NoProfile", "-File", str(ROOT / ".githooks/leakguard.ps1"), "ci", *arguments],
-                             cwd=self.repository, env=self.env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
-                             encoding="utf-8")
-        return run.returncode, run.stdout
+    def break_gitleaks(self):
+        (self.temp / "bin").mkdir()
+        (self.temp / "bin" / "gitleaks.ps1").write_text("exit 1")
+        self.env["PATH"] = f"{self.temp / 'bin'}{os.pathsep}{self.env['PATH']}"
 
-    def test_reads_every_commit_and_the_text(self):
-        first = self.commit("Added a page", {"page.md": f"one\nsee {PROFILE}\n"})
+    def assert_nothing_private(self, output, *allowed):
+        for private in PRIVATE:
+            if private not in allowed:
+                self.assertNotIn(private.lower(), output.lower())
+
+
+class HookTests(RepositoryTest):
+    """Commits and pushes with the hooks on."""
+
+    def setUp(self):
+        super().setUp()
+        for name, term in (("denylist", TERM), ("allowlist", HANDLE)):
+            (self.temp / name).write_text(f"# A comment\n\n{term}\n")
+            self.configure(f"leakguard.{name}", str(self.temp / name))
+        # Other repositories hold a copy of this folder and nothing else.
+        self.hooks = self.temp / "hooks"
+        shutil.copytree(GUARD.parent, self.hooks)
+        self.configure("core.hooksPath", str(self.hooks))
+        self.git("init", "-q", "--bare", str(self.temp / "remote"))
+        self.git("remote", "add", "origin", str(self.temp / "remote"))
+
+    def assert_refused(self, run, *findings):
+        self.assertNotEqual(run.returncode, 0, run.stdout)
+        self.assertCountEqual(re.findall(r"^leakguard: ([\w-]+ \S.*:\d+)$", run.stdout, re.MULTILINE), findings)
+
+    def test_refuses_a_commit_with_a_leak(self):
+        before = self.git("rev-parse", "HEAD")
+        self.stage({
+            "a.txt": "\n".join((TERM.upper(), PROFILE, DRIVE, EMAIL, USER, MACHINE.lower(), NAME.split()[1], ADDRESS)),
+            "key.txt": SILENCED_TOKEN, **SILENCERS, f"{TERM}/empty.txt": "", f"{TERM}/plan b.txt": f"one\n{DRIVE}\n",
+            f"mail/{EMAIL}": "", "old.txt": None, f"to {TERM.lower()}.txt": "a file to rename\n"})
+        # Windows can't have this file on disk, but a commit from another system can hold it.
+        blob = self.git("rev-parse", ":key.txt")
+        self.git("-c", "core.protectNTFS=false", "update-index", "--add", "--cacheinfo", f"100644,{blob},x/{DRIVE}\\y")
+        run = self.run_git("commit", "-m", "Added files")
+        self.assert_refused(
+            run, "denylist a.txt:1", "profile-path a.txt:2", "drive-path a.txt:3", "email a.txt:4", "identity a.txt:5",
+            "identity a.txt:6", "identity a.txt:7", "email a.txt:8", "identity a.txt:8", "credential key.txt:1",
+            # The names in Git's order: the two silencers, the folder's two files, `a.txt`, and so on.
+            "denylist file name:3", "denylist file name:4", "drive-path file 4:2", "email file name:7",
+            "denylist file name:8", "drive-path file name:9", "credential file 9:1")
+        self.assert_nothing_private(run.stdout)
+        # Git gives the hook another index when the commit names its files.
+        run = self.run_git("commit", "-m", "Added a key", "--", "key.txt")
+        self.assert_refused(run, "credential key.txt:1")
+        self.assertEqual(self.git("rev-parse", "HEAD"), before)
+
+    def test_refuses_a_push_with_a_leak(self):
+        first = self.commit(f"Added files\n\nFor {TERM}", {"key.txt": SILENCED_TOKEN, **SILENCERS, f"{TERM}.txt": ""})
+        second = self.commit(f"Removed the files\n\n{TOKEN}", {"key.txt": None, f"{TERM}.txt": None})
+        run = self.run_git("push", "origin", f"HEAD:refs/heads/wren/{TERM.lower()}")
+        self.assert_refused(
+            run, f"credential {first}:key.txt:1", f"denylist {first}:file name:3", f"denylist {first}:message:3",
+            f"credential {second}:message:3", f"denylist {second}:branch name:1")
+        self.assert_nothing_private("\n".join(line for line in run.stdout.splitlines() if line.startswith("leakguard")))
+        self.assertEqual(self.git("ls-remote", "origin"), "")
+
+    def test_lets_clean_work_through(self):
+        """The public handle holds two words of the user's name, and the shared file allows one false match."""
+        with (self.hooks / "gitleaks.toml").open("a") as rules:
+            rules.write(f"\n[[allowlists]]\nregexes = ['{TOKEN}']\n")
+        self.stage({"a.txt": f"By {HANDLE}\nnoreply@github.com\nsrc/home/page and https://example.com/a\n{TOKEN}\n"})
+        self.git("commit", "-m", f"Changed a file for {HANDLE}")
+        self.git("push", "origin", f"HEAD:refs/heads/{HANDLE.lower()}/notes")
+        self.assertIn(f"refs/heads/{HANDLE.lower()}/notes", self.git("ls-remote", "origin"))
+        # A second push reads only its own commits.
+        self.git("push", "origin", "HEAD:refs/heads/main")
+        self.git("push", "origin", f":refs/heads/{HANDLE.lower()}/notes")
+
+    def test_refuses_a_commit_that_it_cannot_check(self):
+        self.stage({"a.txt": "two\n"})
+        for name in ("denylist", "allowlist"):
+            self.git("config", f"leakguard.{name}", str(self.temp / "missing"))
+            self.assertIn(f"leakguard: {name}", self.run_git("commit", "-m", "Changed a file").stdout)
+            self.git("config", "--unset", f"leakguard.{name}")
+        self.configure("--unset", "leakguard.denylist")
+        self.assertIn("leakguard: denylist", self.run_git("commit", "-m", "Changed a file").stdout)
+        self.configure("leakguard.denylist", str(self.temp / "denylist"))
+        self.break_gitleaks()
+        self.assertIn("gitleaks did not finish", self.run_git("commit", "-m", "Changed a file").stdout)
+        self.assertIn("Base", self.git("log", "--format=%s"))
+        self.assertNotIn("Changed", self.git("log", "--format=%s"))
+
+
+class PullRequestTests(RepositoryTest):
+    """Runs the action's scan and its report on a pull request from `feature` to `main`."""
+
+    SCAN = textwrap.dedent(re.search(r"- name: Scan\n.*?run: \|\n(.*?)\n\n", ACTION.read_text("utf-8"), re.S)[1])
+
+    def setUp(self):
+        super().setUp()
+        self.out = self.temp / "leak-guard"
+        self.out.mkdir()
+        self.env |= {"RUNNER_TEMP": self.temp.as_posix(), "GITHUB_ACTION_PATH": ACTION.parent.as_posix(),
+                     "GITHUB_RUN_ID": "1", "GITHUB_SERVER_URL": "https://github.com", "GITHUB_REPOSITORY": "o/r",
+                     "GITHUB_BASE_REF": "main", "GITHUB_STEP_SUMMARY": str(self.temp / "summary.md")}
+
+    def check(self, title="Added a page", description="", author="someone"):
+        """Scans the merge commit, and gives the verdict and the comment."""
+        (self.out / "text").write_text(f"{title}\n{description}\n", encoding="utf-8")
+        self.git("switch", "-q", "--detach", "main")
+        self.git("merge", "-q", "--no-ff", "-m", "Merged", "feature")
+        subprocess.run([shutil.which("bash"), "-e", "-c", self.SCAN], cwd=self.repository, env=self.env)
+        self.git("switch", "-q", "feature")
+        return self.report(author)
+
+    def report(self, author):
+        run = subprocess.run([sys.executable, str(MODULE)], cwd=self.repository, env=self.env | {"AUTHOR": author},
+                             capture_output=True, encoding="utf-8")
+        comment = (self.out / "comment.md").read_text(encoding="utf-8")
+        self.assert_nothing_private(comment + run.stdout + run.stderr)
+        return run.returncode == 0, comment
+
+    def assert_lists(self, comment, *lines):
+        """Checks every leak that the comment lists, and its headings."""
+        self.assertEqual([line for line in comment.splitlines() if re.match(r"- (❌ )?\*\*|  - ", line)], list(lines))
+
+    def test_a_leak_anywhere_fails(self):
+        first = self.commit("Added a page", {"page.md": f"one\nsee {PROFILE}\n", f"{EMAIL}/b.txt": f"{DRIVE}\n"})
         self.commit("Removed the page", {"page.md": None})
-        second = self.commit(f"Changed a\n\nFrom {EMAIL}", {"a.txt": f"one\n{DRIVE}\n", ".gitattributes": "* -diff\n"})
-        (self.out / "text").write_text(f"Title\nBody\n{EMAIL}\n", encoding="utf-8")
-        code, log = self.scan("main..feature", str(self.out / "text"))
-        self.assertEqual(code, 1, log)
-        self.assertEqual(set(read_scan(log).leaks), {
-            leak("profile-path", first, "page.md", 2), leak("drive-path", second, "a.txt", 2),
-            leak("email", second, "message", 3), leak("email", "", "text", 3)})
-        for private in (PROFILE, DRIVE, EMAIL):
-            self.assertNotIn(private, log)
+        third = self.commit(f"Added a key\n\n{TOKEN}", {"key.txt": SILENCED_TOKEN, **SILENCERS})
+        passes, comment = self.check(f"Moved {WINDOWS_PROFILE}", f"Hello\n{EMAIL}\n{TOKEN}")
+        self.assertFalse(passes)
+        self.assertIn("## ❌ Leak guard fails: 8 to purge", comment)
+        self.assert_lists(
+            comment, "- ❌ **3 credentials**", f"  - Commit <code>{third}</code>, <code>key.txt:1</code>",
+            f"  - Commit <code>{third}</code>, line 3 of its message", "  - Line 3 of the description",
+            "- ❌ **2 user profile paths**", f"  - Commit <code>{first}</code>, <code>page.md:2</code>", "  - The title",
+            "- ❌ **1 drive path**", f"  - Commit <code>{first}</code>, <code>file 2:1</code>",
+            "- ❌ **2 email addresses**", f"  - Commit <code>{first}</code>, the name of file 2",
+            "  - Line 2 of the description")
+        self.assertIn("1. Revoke each credential first.", comment)
+        self.assertIn("2. Find each numbered file.", comment)
 
-    def test_no_character_hides_a_leak(self):
+    def test_a_clean_pull_request_passes_beside_an_old_leak(self):
+        self.git("switch", "-q", "main")
+        old = self.commit("Old leak", {"old.txt": f"{PROFILE}\n"})
+        self.git("switch", "-q", "feature")
+        self.commit("Added a page", {"page.md": "one\n"})
+        passes, comment = self.check()
+        self.assertTrue(passes)
+        self.assertIn("## ✅ Leak guard passes: nothing to purge", comment)
+        self.assertIn("<summary>1 leak from before this pull request</summary>", comment)
+        self.assert_lists(
+            comment, "- **1 user profile path**", f"  - Commit <code>{old}</code>, <code>old.txt:1</code>")
+
+    def test_a_scan_that_does_not_finish_fails(self):
+        self.commit("Added a page", {"page.md": "one\n"})
+        self.break_gitleaks()
+        passes, comment = self.check(author=DEPENDABOT)
+        self.assertFalse(passes)
+        self.assertIn("the scan did not finish", comment)
+
+
+class ScanTests(RepositoryTest):
+    """Text that once hid a leak, or that once blocked with no leak in it."""
+
+    def scan(self, commits):
+        run = subprocess.run(["pwsh", "-NoProfile", "-File", str(GUARD), "ci", commits], cwd=self.repository,
+                             env=self.env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, encoding="utf-8")
+        scan = read_scan(run.stdout)
+        self.assertIsNotNone(scan, run.stdout)
+        return [(leak.rule, leak.commit, leak.place, leak.line) for leak in scan.leaks]
+
+    def test_nothing_in_a_file_hides_a_leak(self):
         """Each line of the diff keeps its number, so no line can pass as the header of another file."""
-        sha = self.commit("Added files", {"a.txt": f"one\nprogress\r{PROFILE}\r+two\nthree\n{DRIVE}\n",
-                                          "b.txt": f"\N{COMBINING ACUTE ACCENT} {PROFILE}\n",
-                                          "c\N{LINE SEPARATOR}.txt": f"{PROFILE}\n"})
-        self.assertEqual(set(read_scan(self.scan("main..feature")[1]).leaks), {
-            leak("profile-path", sha, "a.txt", 2), leak("drive-path", sha, "a.txt", 4),
-            leak("profile-path", sha, "b.txt", 1), leak("profile-path", sha, "c\N{LINE SEPARATOR}.txt", 1)})
+        sha = self.commit("Added files", {
+            ".gitattributes": "* -diff\n", "a.txt": f"one\nprogress\r{PROFILE}\r+two\nthree\n{DRIVE}\n",
+            "b.txt": f"\N{COMBINING ACUTE ACCENT} {PROFILE}\n", "c\N{LINE SEPARATOR}.txt": f"{PROFILE}\n"})
+        self.assertCountEqual(self.scan("main..feature"), [
+            ("profile-path", sha, "a.txt", 2), ("drive-path", sha, "a.txt", 4), ("profile-path", sha, "b.txt", 1),
+            ("profile-path", sha, "c\N{LINE SEPARATOR}.txt", 1)])
 
     def test_finds_each_form_of_a_profile_path(self):
         users = "/Us" + "ers/someone"
         paths = f"/c{users}/x", f"/mnt/c{users}/x", f"{users}/x", f"C:{users}/x", "C:" + users.replace("/", "\\")
-        self.commit("Added paths", {"a.txt": "\n".join(paths)})
-        found = read_scan(self.scan("main..feature")[1]).leaks
-        self.assertEqual([(leak.rule, leak.line) for leak in found], [("profile-path", line) for line in range(1, 6)])
+        sha = self.commit("Added paths", {"a.txt": "\n".join(paths)})
+        self.assertEqual(self.scan("main..feature"), [("profile-path", sha, "a.txt", line) for line in range(1, 6)])
 
     def test_a_dependabot_sign_off_is_no_leak(self):
         sign_off = "Signed-off-by: dependabot[bot] <support@github" + ".com>"
         self.commit(f"Bump a check\n\n{sign_off}", {"a.txt": "two\n"})
-        self.assertEqual(read_scan(self.scan("main..feature")[1]).leaks, [])
         sha = self.commit(f"Added a page\n\n{sign_off.replace('support', 'not-support')}", {"a.txt": "three\n"})
-        self.assertEqual(read_scan(self.scan("main..feature")[1]).leaks, [leak("email", sha, "message", 3)])
+        self.assertEqual(self.scan("main..feature"), [("email", sha, "message", 3)])
 
     def test_a_merge_counts_only_its_own_changes(self):
         self.git("switch", "-q", "main")
-        self.commit("Old leak", {"old.txt": f"{PROFILE}\n"})
+        self.commit("Old leak", {"old.txt": f"{PROFILE}\n", f"{EMAIL}.txt": ""})
         self.git("switch", "-q", "feature")
         self.commit("Clean", {"b.txt": "two\n"})
-        self.git("merge", "-q", "--no-edit", "main")
-        self.assertEqual(read_scan(self.scan("main..feature")[1]), Scan([], 2))
-        self.git("switch", "-qc", "other", "main~1")
-        self.commit("Other", {"c.txt": "three\n"})
-        self.git("merge", "-q", "--no-commit", "--no-ff", "feature")
-        merge = self.commit("Merged", {"d.txt": f"{PROFILE}\n"})
-        self.assertEqual(read_scan(self.scan("feature..other")[1]).leaks, [leak("profile-path", merge, "d.txt", 1)])
+        self.git("merge", "-q", "--no-commit", "--no-ff", "main")
+        merge = self.commit("Merged", {"d.txt": f"{PROFILE}\n", "key.txt": f"{TOKEN}\n"})
+        self.assertEqual(self.scan("main..feature"), [("profile-path", merge, "d.txt", 1),
+                                                      ("credential", merge, "key.txt", 1)])
 
     def test_reads_a_merge_of_three_branches(self):
         tips = []
@@ -207,38 +286,37 @@ exit 0
             self.git("switch", "-qc", name, "main")
             self.commit(name, {f"{name}.txt": f"{name}\n"})
             tips += ["-p", name]
-        (self.repository / "leak.txt").write_text(f"{PROFILE}\n")
-        self.git("add", "--all")
+        self.stage({"leak.txt": f"{PROFILE}\n"})
         self.git("update-ref", "refs/heads/octopus", self.git("commit-tree", self.git("write-tree"), *tips, "-m", "m"))
-        self.assertIn("profile-path", self.scan("main..octopus")[1])
+        self.assertIn("leak.txt", [place for _, _, place, _ in self.scan("main..octopus")])
 
-    def test_places_a_credential(self):
-        sha = self.commit("Added a key", {"key.txt": "key\n"})
-        self.env["CREDENTIALS"] = json.dumps([{"Commit": sha + "0" * 33, "File": "key.txt", "StartLine": 1}])
-        self.assertEqual(read_scan(self.scan("main..feature")[1]).leaks, [leak("credential", sha, "key.txt", 1)])
-        self.env["CREDENTIALS"] = self.env["CREDENTIALS"].replace("key.txt", "a\\nb.txt")
-        self.assertEqual(read_scan(self.scan("main..feature")[1]).leaks, [leak("credential", sha, "a?b.txt", 1)])
 
-    def test_a_scan_that_cannot_run_did_not_finish(self):
-        (self.out / "text").write_text("Title\n")
-        self.assertIsNone(read_scan(self.scan("nothing..feature")[1]))
-        for fails in ("git", "dir"):
-            self.env["FAILS"] = fails
-            self.assertIsNone(read_scan(self.scan("main..feature", str(self.out / "text"))[1]))
+class CommentTests(unittest.TestCase):
+    @staticmethod
+    def comment(*leaks):
+        return markdown(Scan(list(leaks), 2), Scan([], 2), "someone", "main", RUN)[1]
 
-    def report(self, new, old):
-        for name, log in (("new", new), ("old", old)):
-            if log is not None:
-                (self.out / f"{name}.log").write_text(log, encoding="utf-8")
-        return subprocess.run([sys.executable, str(MODULE)], env=self.env, capture_output=True).returncode
+    def test_the_purge_covers_only_where_the_leak_is(self):
+        title, description, commit = (self.comment(leak) for leak in (
+            Leak("email", "", "text", 1), Leak("email", "", "text", 2), Leak("email", "1a2b3c4", "a.md", 1)))
+        self.assertIn("1. Edit the title.\n2. GitHub keeps showing the old title,", title)
+        self.assertIn("1. Edit the description.", description)
+        self.assertIn("origin/main HEAD", commit)
+        self.assertIn("keeps showing the old commits", commit)
+        for body in (title, description):
+            self.assertNotIn("git reset", body)
+        self.assertNotIn("support team", description)
 
-    def test_the_report_writes_the_comment(self):
-        clean = "leakguard: clean (1 commit(s))\n"
-        found = "leakguard: email text:1\nleakguard: 1 finding(s) in 1 commit(s) [email]; ci blocked\n"
-        for new, old, code, title in ((None, None, 1, "did not finish"), (found, clean, 1, "1 to purge"),
-                                      (clean, found, 0, "nothing to purge")):
-            self.assertEqual(self.report(new, old), code)
-            self.assertIn(title, (self.out / "comment.md").read_text(encoding="utf-8").splitlines()[0])
+    def test_github_does_not_remove_a_credential_that_its_owner_can_revoke(self):
+        self.assertNotIn("support team", self.comment(Leak("credential", "1a2b3c4", "a.md", 1)))
+
+    def test_stops_a_long_list(self):
+        leaks = (Leak("email", "1a2b3c4", "a.md", line) for line in range(15))
+        self.assertIn("  - 5 more in the job log", self.comment(*leaks))
+
+    def test_a_finding_that_the_module_cannot_read_never_passes(self):
+        last = "leakguard: 2 finding(s) in 1 commit(s) [email]; ci blocked\n"
+        self.assertIsNone(read_scan(f"leakguard: email text:1\nleakguard: email with no place\n{last}"))
 
 
 if __name__ == "__main__":

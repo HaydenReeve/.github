@@ -18,7 +18,8 @@ DEPENDABOT = "dependabot[bot]"
 PURGE_DOCS = ("https://docs.github.com/en/authentication/keeping-your-account-and-data-secure/"
               "removing-sensitive-data-from-a-repository")
 
-# One finding, such as `leakguard: email 1a2b3c4:docs/setup.md:12`, `… 1a2b3c4:message:3`, or `… text:1`.
+# One finding, such as `leakguard: email 1a2b3c4:docs/setup.md:12`, `… 1a2b3c4:message:3`, or `… text:1`. When a file's
+# name contains a leak, its number in the commit replaces it: `… 1a2b3c4:file name:2`, or `… 1a2b3c4:file 2:12`.
 FINDING = re.compile(r"^leakguard: (?P<rule>[\w-]+) (?:(?P<commit>[0-9a-f]{7}):)?(?P<place>.+):(?P<line>\d+)$",
                      re.MULTILINE)
 # The last line of a scan that finished.
@@ -37,8 +38,8 @@ class Leak:
     def __str__(self) -> str:
         if not self.commit:
             return "The title" if self.line == 1 else f"Line {self.line - 1} of the description"
-        where = f"line {self.line} of its message" if self.place == "message" else (
-            f"<code>{text(self.place)}:{self.line}</code>")
+        where = {"message": f"line {self.line} of its message", "file name": f"the name of file {self.line}"}.get(
+            self.place, f"<code>{text(self.place)}:{self.line}</code>")
         return f"Commit <code>{self.commit}</code>, {where}"
 
 
@@ -77,6 +78,9 @@ def purge_steps(leaks: list[Leak], base: str) -> list[str]:
     title = any(not leak.commit and leak.line == 1 for leak in leaks)
     if any(leak.rule == "credential" for leak in leaks):
         steps += ["Revoke each credential first. Anyone may already have a copy, and a purge doesn't undo that."]
+    if any(leak.place.startswith("file ") for leak in leaks):
+        steps += ["Find each numbered file. Its name holds a leak, so this comment can't show it. Count down the list "
+                  "that `git show --remerge-diff --format= --name-only <commit>` prints."]
     if commits:
         steps += ["Rewrite the branch so that none of its commits contains the leak. A new commit that deletes the "
                   "text leaves it in the older one. These commands turn the branch into one new commit:\n\n"
@@ -112,7 +116,10 @@ def markdown(new: Scan | None, old: Scan | None, author: str, base: str, run: st
         title = f"❌ Leak guard fails: {len(leaks):,} to purge"
         summary = ["### Results", "", "> [!CAUTION]", "> **Blocks merging.** Everything on this list is already "
                    "on GitHub. Purge every item marked ❌ to merge.", "", *leak_lines(leaks, "❌ "), "",
-                   "### How to purge a leak", "", *purge_steps(leaks, base), ""]
+                   "### How to purge a leak", "", *purge_steps(leaks, base), "", "If a match isn't a leak, "
+                   "reword it. An entry in the [shared gitleaks file]"
+                   "(https://github.com/HaydenReeve/.github/blob/main/.githooks/gitleaks.toml) also clears a "
+                   "credential match in every repository.", ""]
     elif leaks:
         title = f"✅ Leak guard passes: {plural(len(leaks), 'finding')} in a Dependabot update"
         summary = ["### Results", "", "> [!NOTE]", "> Dependabot opened this pull request, so these findings "
@@ -131,8 +138,9 @@ def markdown(new: Scan | None, old: Scan | None, author: str, base: str, run: st
     lines += fold("What this check enforces", [
         "- A user profile path, a drive path, an email address, or a credential fails the check. An address that "
         "contains `noreply` passes, and so does the GitHub support address that Dependabot signs with.",
-        "- The check reads every commit of the pull request with its message, and the pull request's title and "
-        "description. A leak that a later commit deletes still fails.",
+        "- The check reads every commit of the pull request with its message and the names of its new files. It also "
+        "reads the pull request's title and description. A leak that a later commit deletes still fails.",
+        "- No comment or file in a pull request can silence the credential rule.",
         "- It can't find a private name, because a public check can't hold the list of them. The [local "
         "hooks](https://github.com/HaydenReeve/.github/tree/main/.githooks) check those before each commit and push.",
         "- It names the rule and the place of each leak, and never the text.",
