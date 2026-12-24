@@ -56,14 +56,14 @@ RUNNERS = {
         Failed!  - Failed:     1, Passed:    99, Skipped:     0, Total:   100, Duration: 33 ms - Core.Tests.dll (net9.0)
         """, ["Core.Tests.PolicyTests.IsBusy(phase: NotPlayPhase, expected: True)"]),
     "vale test": ("""
-        ✗ a section that opens on a list has no lead — output does not contain "Plainsong.Tacet"
+        ✗ a section that opens on a list has no lead \u2014 output does not contain "Plainsong.Tacet"
 
           from  src/Plainsong/Plainsong.test.yml
 
             (no alerts)
 
-          ERROR   1 file — 79 passed, 1 failed
-        """, ['a section that opens on a list has no lead — output does not contain "Plainsong.Tacet"']),
+          ERROR   1 file \u2014 79 passed, 1 failed
+        """, ['a section that opens on a list has no lead \u2014 output does not contain "Plainsong.Tacet"']),
     "Playwright": ("""
         Running 7 tests using 1 worker
         F······
@@ -96,7 +96,7 @@ RUNNERS = {
 PASSES = {
     "dotnet test": ("Passed!  - Failed:     0, Passed:   100, Skipped:     2, Total:   102, Duration: 9 ms", 100),
     "dotnet test with a detailed log": ("Total tests: 102\n     Passed: 100\n    Skipped: 2\n", 100),
-    "vale test": (" SUCCESS  1 file — 80 passed, 0 failed", 80),
+    "vale test": (" SUCCESS  1 file \u2014 80 passed, 0 failed", 80),
     "Playwright": ("Running 7 tests using 1 worker\n·······\n  7 passed (5.9s)", 7),
     "tests/run.ps1": ("pass HeldKeyRepeatsKeepTheTap\npass NewKeyWithWinIsAChord", 2),
     "unittest": ("Ran 4 tests in 0.026s\n\nOK (skipped=1)", 3),
