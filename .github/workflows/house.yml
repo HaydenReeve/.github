@@ -39,10 +39,16 @@ jobs:
           vale sync
           vale test styles/House config.test.yml
 
+  ## `Unit tests` is a required check, so a job skipped on a pull request can't have that name.
+  release_tests:
+    name: Release tests
+    if: github.ref_type == 'tag'
+    uses: ./.github/workflows/tests.yml
+
   release:
     name: Publish release
     if: github.ref_type == 'tag'
-    needs: tests
+    needs: [tests, release_tests]
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
