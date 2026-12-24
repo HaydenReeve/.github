@@ -59,8 +59,6 @@ runs:
         export PATH="$out:$PATH"
         ## The event holds the title and the description from when it happened, and a second run of the job keeps it.
         gh api "repos/$GITHUB_REPOSITORY/pulls/$PULL" > "$out/api.json"
-        ## Plainsong judges the structure of a page, which a short description doesn't have.
-        { cat "$out/rules.ini"; printf '[{title,description}.md]\nBasedOnStyles = House, A11y\n'; } > "$out/pull.ini"
         git worktree add --quiet --detach "$out/head" HEAD
         git worktree add --quiet --detach "$out/base" 'HEAD^1'
         ## The repository's own sections go last, so they win. The lines above its first section stay out, because they

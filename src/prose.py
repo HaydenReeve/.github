@@ -43,9 +43,9 @@ def without_markers(value: str) -> str:
     return re.sub(r"(<!--[\s#/*]*)vale\b", r"\1-vale", value)
 
 
-def write_text(out: Path) -> None:
-    """Writes the text that Vale reads from outside the repository. A marker in the title or the description would
-    silence a rule with no diff to show it, so none works there.
+def lint_text(out: Path) -> None:
+    """Runs Vale on the text from outside the repository. A marker in the title or the description would silence a rule
+    with no diff to show it, so none works there.
     """
     pull = json.loads(read(out / "api.json"))
     texts = {TITLE: pull["title"], DESCRIPTION: pull["body"] or ""}
@@ -53,6 +53,11 @@ def write_text(out: Path) -> None:
     for name, value in (texts | CANARIES).items():
         value = without_markers(value).replace("\r", "")
         (out / "pull" / name).write_text(value + "\n", encoding="utf-8", newline="\n")
+    # Plainsong judges the structure of a page, which a short description doesn't have.
+    rules = (out / "rules.ini").read_text(encoding="utf-8")
+    (out / "pull.ini").write_text(f"{rules}[{{title,description}}.md]\nBasedOnStyles = House, A11y\n",
+                                  encoding="utf-8", newline="\n")
+    run_vale(out, "pull", "pull.ini", "pull.json")
 
 
 def run_vale(out: Path, folder: str, config: str, result: str) -> None:
@@ -93,8 +98,7 @@ def run_vale(out: Path, folder: str, config: str, result: str) -> None:
 
 
 def lint(out: Path) -> None:
-    write_text(out)
-    run_vale(out, "pull", "pull.ini", "pull.json")
+    lint_text(out)
     for side in ("head", "base"):
         run_vale(out, side, "files.ini", f"{side}.json")
         # A second reading without the markers shows what they hide.
@@ -113,18 +117,24 @@ def read_findings(result: Path, tool: str) -> list[Finding]:
     return sorted(findings, key=lambda finding: (finding.path, finding.line))
 
 
-def read_verdict(out: Path) -> Verdict:
-    """Raises an error when a result is missing or unreadable, or when Vale missed a fault in a canary."""
+def read_text(out: Path) -> list[Finding]:
+    """Gives the findings in the title, then in the description. Raises an error when Vale missed a fault in a canary."""
     pull = read_findings(out / "pull.json", PULL)
     for name in CANARIES:
         packages = {finding.rule.split(".")[0] for finding in pull if finding.path == name}
         ours = {"House", "Plainsong"} if name.endswith(".md") else {"House"}
         if not (ours <= packages and packages - {"House", "Plainsong"}):
             raise ValueError(f"Vale missed a known fault in {name}, so some of its rules are missing.")
-    # Dependabot's descriptions quote release notes from other projects.
-    dependabot = json.loads(read(out / "api.json"))["user"]["login"] == DEPENDABOT
-    pull = sorted((finding for finding in pull if finding.path not in CANARIES and not dependabot),
+    return sorted((finding for finding in pull if finding.path not in CANARIES),
                   key=lambda finding: finding.path != TITLE)
+
+
+def read_verdict(out: Path) -> Verdict:
+    """Raises an error when a result is missing or unreadable."""
+    pull = read_text(out)
+    # Dependabot's descriptions quote release notes from other projects.
+    if json.loads(read(out / "api.json"))["user"]["login"] == DEPENDABOT:
+        pull = []
     base, head = (read_findings(out / f"{side}.json", FILES) for side in ("base", "head"))
     base_hidden, head_hidden = (
         list((Counter(read_findings(out / f"{side}-unmarked.json", FILES)) - Counter(seen)).elements())
