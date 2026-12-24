@@ -84,7 +84,9 @@ It reads every commit of the pull request with its message and the names of its 
 
 Each run posts one comment, and later runs update it. A pull request from a fork has its report only in the job summary. The comment names the rule and the place of each leak, never the text, and explains how to purge it. A file whose name contains a leak appears as its number in the commit.
 
-A rule can match text that isn't a leak, such as the SSH address of a Git remote, or a web route with a user's name. Reword the text. For a false credential, you can instead add an allowlist entry to [`.githooks/gitleaks.toml`](.githooks/gitleaks.toml), which applies to every repository from the next version.
+A rule can match text that isn't a leak, such as the SSH address of a Git remote, or a web route with a user's name. Reword the text.
+
+If the `credential` rule matches text that isn't a secret, you can instead add an allowlist entry to [`.githooks/gitleaks.toml`](.githooks/gitleaks.toml). A repository's check reads the entry once it calls a version that has it. Its hooks read the entry once you copy the file into its `.githooks/` folder.
 
 ### Use it
 
@@ -107,8 +109,9 @@ Copy [`.github/workflows/leak_guard.yml`](.github/workflows/leak_guard.yml) and 
 - A pass after a rewrite doesn't mean that the leak is gone. GitHub keeps the old commits, and its support team removes only sensitive data that you can't revoke.
 - The check doesn't know any private name, because a public check can't hold the list of them. Only the local hooks apply the `identity` and `denylist` rules.
 - It doesn't read a commit's author name or email address, the name of the branch, or a file that Git calls binary. Git calls a UTF-16 file binary.
+- In a file's name, it finds a user profile path only at the root of the repository, such as `home/<user>/notes.txt`. The same folders deeper in the repository pass.
 - It doesn't read issues, comments, reviews, or release notes.
-- The credential rule skips files that `gitleaks` expects to be safe, such as an SVG image, an npm lock file, or any file named `.gitleaks.toml`. It also skips the files of a merge of three or more branches. The other rules read both.
+- The credential rule skips files that `gitleaks` expects to be safe, such as an SVG image, an npm lock file, or any file with `gitleaks.toml` in its path, including the shared one. It also skips the files of a merge of three or more branches. The other rules read both. A match that looks like a placeholder to `gitleaks` passes, such as an AWS key that ends in `EXAMPLE`.
 - The check recognises Dependabot's commits by their author and committer addresses. Anyone who can push to a Dependabot branch can fake those.
 - A pull request can change the workflow that runs the check, or the version it calls. A pull request to this repository can also change the guard itself. The diff shows it to the reviewer.
 - A second run of an old job reads the title and the description from the time of that job.

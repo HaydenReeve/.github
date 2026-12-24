@@ -122,9 +122,9 @@ def markdown(new: Scan | None, old: Scan | None, exempt: set[str], base: str, ru
         summary = ["### Results", "", "> [!CAUTION]", "> **Blocks merging.** Everything on this list is already "
                    "on GitHub. Purge every item marked ❌ to merge.", "", *leak_lines(leaks, "❌ "), "",
                    "### How to purge a leak", "", *purge_steps(leaks, base), "", "If a match isn't a leak, "
-                   "reword it. An entry in the [shared gitleaks file]"
-                   "(https://github.com/HaydenReeve/.github/blob/main/.githooks/gitleaks.toml) also clears a "
-                   "credential match in every repository.", ""]
+                   "reword it. For a credential match, you can instead add an entry to the [shared gitleaks file]"
+                   "(https://github.com/HaydenReeve/.github/blob/main/.githooks/gitleaks.toml), then update this "
+                   "repository to the version that has it.", ""]
     elif updates:
         title = f"✅ Leak guard passes: {plural(len(updates), 'finding')} in a Dependabot update"
         summary = ["### Results", "", "> [!NOTE]", "> Dependabot wrote this text, so these findings don't block "
@@ -149,7 +149,6 @@ def markdown(new: Scan | None, old: Scan | None, exempt: set[str], base: str, ru
         "- The check reads every commit of the pull request with its message and the names of its new files. It also "
         "reads the pull request's title and description. A leak that a later commit deletes still fails.",
         "- Text that Dependabot wrote passes. A commit that anyone else adds to its branch must be clean.",
-        "- No comment or file in a pull request can silence the credential rule.",
         "- It can't find a private name, because a public check can't hold the list of them. The [local "
         "hooks](https://github.com/HaydenReeve/.github/tree/main/.githooks) check those before each commit and push.",
         "- It names the rule and the place of each leak, and never the text.",

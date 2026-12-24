@@ -16,16 +16,21 @@ To find a numbered file, count down the list that `git diff --cached --name-only
 
 | Rule | Blocks |
 | --- | --- |
-| `profile-path` | User profile paths on Windows, macOS, and Linux |
+| `profile-path` | User profile paths on Windows, macOS, and Linux, and a file inside `home/<user>/` or `Users/<user>/` at the root of the repository |
 | `drive-path` | Any drive-rooted path |
-| `email` | Email addresses, except `noreply` addresses and the GitHub support address that Dependabot signs with |
+| `email` | Email addresses, except `noreply` addresses and the GitHub support address that Dependabot signs with. Names such as `icon@2x.png` and `lodash@4.17.21.patch` pass. |
 | `identity` | The current username, computer name, git `user.email`, git `user.name`, and each word in `user.name`, each at least three characters long, in any case |
 | `denylist` | Terms from your private denylist file, in any case |
 | `credential` | Secrets, through [gitleaks](https://github.com/gitleaks/gitleaks) and the rules in `gitleaks.toml` |
 
-The credential rule ignores `gitleaks:allow` comments, and `.gitleaks.toml` and `.gitleaksignore` files. When a match isn't a leak, reword the text. For a false credential, you can instead add an allowlist entry to `gitleaks.toml` in [`HaydenReeve/.github`](https://github.com/HaydenReeve/.github/blob/main/.githooks/gitleaks.toml), and copy the file from there.
+A `gitleaks:allow` comment, a `.gitleaks.toml` file, or a `.gitleaksignore` file can't silence the credential rule. When a match isn't a leak, reword the text. If the `credential` rule matches text that isn't a secret, you can instead add an allowlist entry to `gitleaks.toml` in [`HaydenReeve/.github`](https://github.com/HaydenReeve/.github/blob/main/.githooks/gitleaks.toml), then copy that file into this folder.
 
-The hooks don't read a commit's author, the message of a tag, or a file that Git calls binary, such as an image or a UTF-16 file. The credential rule also skips files that `gitleaks` expects to be safe, such as an SVG image or an npm lock file.
+These leaks still pass:
+
+- The hooks don't read a commit's author, the message of a tag, or a file that Git calls binary, such as an image or a UTF-16 file.
+- In a file's name, they find a profile path only at the root of the repository, so `backup/home/<user>/` passes.
+- The credential rule skips files that `gitleaks` expects to be safe, such as an SVG image, an npm lock file, or any file with `gitleaks.toml` in its path. It also skips the files of a merge of three or more branches.
+- A match that looks like a placeholder to `gitleaks` passes, such as an AWS key that ends in `EXAMPLE`.
 
 ## Setup
 
@@ -40,12 +45,12 @@ git config --local leakguard.denylist <path>
 
 The denylist file contains one term per line. The guard skips blank lines and lines starting with `#`.
 
-You can also point `leakguard.allowlist` at a file of exact strings, such as your public handle. It uses the same format as the denylist.
+You can also point `leakguard.allowlist` at a file of strings that may be public, such as your handle. It uses the same format as the denylist.
 
 ```sh
 git config --local leakguard.allowlist <path>
 ```
 
-The guard removes each exact, case-sensitive allowed string from a line before testing it against `identity` and `denylist`. The same term elsewhere on the line still blocks. The other rules still test the allowed string. In the name of a pushed branch, the allowed string matches in any case, because branches often start with a lower-case handle.
+The guard removes each allowed string, in any letter case, from a line before testing it against `identity` and `denylist`. The same term elsewhere on the line still blocks. The other rules still test the allowed string.
 
 If `leakguard.allowlist` points to a missing file, the guard blocks every commit and push.

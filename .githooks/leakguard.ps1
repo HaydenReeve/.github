@@ -58,8 +58,8 @@ $denyTerms = @($denylistPath ? (Get-Content -LiteralPath $denylistPath -Encoding
         Where-Object { $_ -and -not $_.StartsWith('#') } |
         Select-Object -Unique) : @())
 
-# Exact strings, longest first, removed from a line before the identity and
-# denylist rules test it.
+# Public strings, longest first, removed from a line in any letter case before the
+# identity and denylist rules test it.
 $allowTerms = @($allowlistPath ? (Get-Content -LiteralPath $allowlistPath -Encoding utf8 |
         ForEach-Object { $_.Trim() } |
         Where-Object { $_ -and -not $_.StartsWith('#') } |
@@ -83,8 +83,8 @@ if ($userName) {
 $identityTerms = @($Mode -eq 'ci' ? @() : ($identityTerms | Select-Object -Unique))
 
 # Dependabot signs its commits off with GitHub's support address, so that address
-# passes too.
-$publicEmail = '(?i)noreply|^support@github\.com$'
+# passes too. A name such as icon@2x.png or lodash@4.17.21.patch isn't an address.
+$publicEmail = '(?i)noreply|^support@github\.com$|@\d+(?:x|\.\d+)\.'
 $emailPattern = '[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}'
 $patternRules = [ordered]@{
     # The second form includes Git Bash's /c/Users and WSL's /mnt/c/Users.
@@ -100,15 +100,17 @@ function Test-ContainsAny([string]$Text, [string[]]$Terms) {
 }
 
 $findings = [Collections.Generic.List[string]]::new()
-# The text outside the files, such as commit messages, for the credential scan, and
-# the location of each line.
-$textLines = [Collections.Generic.List[string]]::new()
-$textPlaces = [Collections.Generic.List[string]]::new()
+# The findings inside files. The report writes each location, once every scan of the
+# file's name has finished.
+$fileFindings = [Collections.Generic.List[object]]::new()
+# The text outside the files, such as commit messages and file names, for the
+# credential scan.
+$texts = [Collections.Generic.List[object]]::new()
 # The location to print for each file whose name holds a leak.
 $hiddenFiles = [Collections.Hashtable]::new([StringComparer]::Ordinal)
 
 # Gives each rule that the text breaks.
-function Get-BrokenRules([string]$Text, [StringComparison]$AllowCase = 'Ordinal') {
+function Get-BrokenRules([string]$Text) {
     foreach ($rule in $patternRules.Keys) {
         if ($Text -match $patternRules[$rule]) { $rule }
     }
@@ -116,20 +118,27 @@ function Get-BrokenRules([string]$Text, [StringComparison]$AllowCase = 'Ordinal'
         if ($m.Value -notmatch $publicEmail) { 'email'; break }
     }
     $termText = $Text
-    foreach ($term in $allowTerms) { $termText = $termText.Replace($term, '', $AllowCase) }
+    foreach ($term in $allowTerms) { $termText = $termText.Replace($term, '', 'OrdinalIgnoreCase') }
     if (Test-ContainsAny $termText $identityTerms) { 'identity' }
     if (Test-ContainsAny $termText $denyTerms) { 'denylist' }
 }
 
-# Scans one line of text that is outside the files.
-function Test-Text([string]$Text, [string]$Location, [StringComparison]$AllowCase = 'Ordinal') {
-    foreach ($rule in Get-BrokenRules $Text $AllowCase) { $findings.Add("$rule $Location") }
-    $textLines.Add($Text)
-    $textPlaces.Add($Location)
+# Scans one line of text that is outside the files. A file's name also gives the file
+# and its number, and has a location only when the name is new.
+function Test-Text([string]$Text, [string]$Location, [string]$File, [string]$Number) {
+    $source = [pscustomobject]@{ Text = $Text; Location = $Location; File = $File; Number = $Number }
+    foreach ($rule in Get-BrokenRules $Text) { Add-TextFinding $rule $source }
+    $texts.Add($source)
 }
 
-# A line break in a file's name would split a finding in two.
-function Get-FilePlace([string]$File) { $hiddenFiles[$File] ?? ($File -replace '\p{C}', '?') }
+function Add-TextFinding([string]$Rule, $Source) {
+    if ($Source.Location) { $findings.Add("$Rule $($Source.Location)") }
+    if ($Source.File) { $hiddenFiles[$Source.File] = $Source.Number }
+}
+
+function Add-FileFinding([string]$Rule, [string]$File, [int]$Line) {
+    $fileFindings.Add([pscustomobject]@{ Rule = $Rule; File = $File; Line = $Line })
+}
 
 # Git quotes a file's name that holds a backslash, a quote, or a control character.
 function ConvertFrom-GitName([string]$Name) {
@@ -138,11 +147,11 @@ function ConvertFrom-GitName([string]$Name) {
 
 # Scans the added lines and the new file names of a diff from Get-Diff.
 function Test-Diff([string[]]$DiffLines, [string]$Prefix) {
-    $place = $null; $fileCount = 0; $newLine = 0; $oldLeft = 0; $newLeft = 0
+    $file = $null; $fileCount = 0; $newLine = 0; $oldLeft = 0; $newLeft = 0
     foreach ($line in $DiffLines) {
         if ($oldLeft -gt 0 -or $newLeft -gt 0) {
             if ($line.StartsWith([char]'+')) {
-                foreach ($rule in Get-BrokenRules $line.Substring(1)) { $findings.Add("$rule ${place}:$newLine") }
+                foreach ($rule in Get-BrokenRules $line.Substring(1)) { Add-FileFinding $rule $file $newLine }
                 $newLine++; $newLeft--
             }
             elseif ($line.StartsWith([char]'-')) { $oldLeft-- }
@@ -151,15 +160,18 @@ function Test-Diff([string[]]$DiffLines, [string]$Prefix) {
         # Git lists every changed file with its status before the first hunk. A
         # renamed file has two names, and the last one is new.
         if ($line -match '^:\d+ \d+ \S+ \S+ (\w)\d*\t(?:.*\t)?(.*)$') {
-            $isNewName = $Matches[1] -in 'A', 'C', 'R'
-            $name = ConvertFrom-GitName $Matches[2]
             $fileCount++
-            if (Get-BrokenRules $name) { $hiddenFiles["$Prefix$name"] = "${Prefix}file $fileCount" }
-            if ($isNewName) { Test-Text ($name -replace '\p{C}', '?') "${Prefix}file name:$fileCount" }
+            $location = $Matches[1] -in 'A', 'C', 'R' ? "${Prefix}file name:$fileCount" : ''
+            $name = ConvertFrom-GitName $Matches[2]
+            # Git leaves out a path's first slash, so a profile path gets it back. The
+            # exact case and the folder after it keep users/models.py and
+            # home/index.html clean.
+            $text = $name -creplace '^(?=(?:(?:mnt/)?[A-Za-z]/)?(?:Users|home)/[^/]+/)', '/' -replace '\p{C}', '?'
+            Test-Text $text $location "$Prefix$name" "${Prefix}file $fileCount"
         }
         # Git ends a name that contains a space with a tab.
         elseif ($line -match '^\+\+\+ (.*?)\t?$') {
-            $place = Get-FilePlace "$Prefix$((ConvertFrom-GitName $Matches[1]) -replace '^b/')"
+            $file = "$Prefix$((ConvertFrom-GitName $Matches[1]) -replace '^b/')"
         }
         elseif ($line -match '^@@ -\d+(?:,(\d+))? \+(\d+)(?:,(\d+))? @@') {
             $oldLeft = $Matches[1] ? [int]$Matches[1] : 1
@@ -205,15 +217,22 @@ function Get-Credentials([string[]]$ScanArgs) {
 function Test-FileCredentials([string[]]$ScanArgs) {
     foreach ($leak in Get-Credentials (@('git', $emptyTree) + $ScanArgs)) {
         $commit = $leak.Commit ? "$($leak.Commit.Substring(0, 7)):" : ''
-        $findings.Add("credential $(Get-FilePlace "$commit$($leak.File)"):$($leak.StartLine)")
+        Add-FileFinding 'credential' "$commit$($leak.File)" $leak.StartLine
     }
 }
 
-# Adds a finding for each credential in the text outside the files.
+# Adds a finding for each credential in the text outside the files. The scan slows the
+# commit, so it runs only when there is a finding to hide or new text to block.
 function Test-TextCredentials {
+    if (-not $fileFindings -and -not ($texts | Where-Object Location)) { return }
+    # Gitleaks skips a file whose first 100,000 bytes look like a program or a
+    # document. Text that starts with MZ does, so the file starts with blank lines.
+    $blank = 100000
     $file = Join-Path $temp 'text'
-    [IO.File]::WriteAllLines($file, $textLines)
-    foreach ($leak in Get-Credentials 'dir', $file) { $findings.Add("credential $($textPlaces[$leak.StartLine - 1])") }
+    [IO.File]::WriteAllText($file, "`n" * $blank + ($texts.Text -join "`n"))
+    foreach ($leak in Get-Credentials 'dir', $file) {
+        Add-TextFinding 'credential' $texts[$leak.StartLine - $blank - 1]
+    }
 }
 
 # Scans every commit in a range, and gives the number of commits.
@@ -243,6 +262,7 @@ try {
         $scope = 'staged changes'
         Test-Diff (Get-Diff 'diff', '--cached') ''
         Test-FileCredentials '--pre-commit', '--staged'
+        Test-TextCredentials
     }
     elseif ($Mode -eq 'ci') {
         $range, $textFile = $HookArgs
@@ -268,8 +288,7 @@ try {
             $localSha, $remoteRef = $parts[1..2]
             if ($localSha -match '^0+$') { continue }   # branch deletion
             $tips += $localSha
-            # A branch name often starts with its owner's public handle in lower case.
-            Test-Text $remoteRef "$($localSha.Substring(0, 7)):branch name:$n" 'OrdinalIgnoreCase'
+            Test-Text $remoteRef "$($localSha.Substring(0, 7)):branch name:$n"
             $n++
         }
         $commitCount = $tips ? (Test-Range ($tips + $exclude)) : 0
@@ -281,6 +300,10 @@ finally { Remove-Item -LiteralPath $temp -Recurse -Force }
 
 # --- Report ------------------------------------------------------------------------
 
+# A line break in a file's name would split a finding in two.
+$findings = @(foreach ($f in $fileFindings) {
+        "$($f.Rule) $($hiddenFiles[$f.File] ?? ($f.File -replace '\p{C}', '?')):$($f.Line)"
+    }) + $findings
 foreach ($f in $findings) { [Console]::Error.WriteLine("leakguard: $f") }
 if ($findings.Count -gt 0) {
     $rules = ($findings | ForEach-Object { ($_ -split ' ')[0] } | Select-Object -Unique) -join ', '

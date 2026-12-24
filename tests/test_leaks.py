@@ -114,9 +114,10 @@ class HookTests(RepositoryTest):
         before = self.git("rev-parse", "HEAD")
         self.stage({
             "a.txt": "\n".join((TERM.upper(), PROFILE, DRIVE, EMAIL, USER, MACHINE.lower(), NAME.split()[1], ADDRESS,
-                                HANDLE.lower())),
+                                f"{HANDLE} Okonkwo")),
             "key.txt": SILENCED_TOKEN, **SILENCERS, f"{TERM}/empty.txt": "", f"{TERM}/plan b.txt": f"one\n{DRIVE}\n",
-            f"mail/{EMAIL}": "", "old.txt": None, f"to {TERM.lower()}.txt": "a file to rename\n"})
+            f"mail/{EMAIL}": "", f"{TOKEN}.txt": f"{DRIVE}\n", f"{PROFILE[1:]}/b.txt": "",
+            "old.txt": None, f"to {TERM.lower()}.txt": "a file to rename\n"})
         # Windows can't have this file on disk, but a commit from another system can hold it.
         blob = self.git("rev-parse", ":key.txt")
         self.git("-c", "core.protectNTFS=false", "update-index", "--add", "--cacheinfo", f"100644,{blob},x/{DRIVE}\\y")
@@ -126,8 +127,9 @@ class HookTests(RepositoryTest):
             "identity a.txt:6", "identity a.txt:7", "email a.txt:8", "identity a.txt:8", "identity a.txt:9",
             "credential key.txt:1",
             # The names in Git's order: the two silencers, the folder's two files, `a.txt`, and so on.
-            "denylist file name:3", "denylist file name:4", "drive-path file 4:2", "email file name:7",
-            "denylist file name:8", "drive-path file name:9", "credential file 9:1")
+            "denylist file name:3", "denylist file name:4", "drive-path file 4:2", "credential file name:6",
+            "drive-path file 6:1", "profile-path file name:7", "email file name:9", "denylist file name:10",
+            "drive-path file name:11", "credential file 11:1")
         self.assert_nothing_private(run.stdout)
         # Git gives the hook another index when the commit names its files.
         run = self.run_git("commit", "-m", "Added a key", "--", "key.txt")
@@ -135,21 +137,27 @@ class HookTests(RepositoryTest):
         self.assertEqual(self.git("rev-parse", "HEAD"), before)
 
     def test_refuses_a_push_with_a_leak(self):
-        first = self.commit(f"Added files\n\nFor {TERM}", {"key.txt": SILENCED_TOKEN, **SILENCERS, f"{TERM}.txt": ""})
-        second = self.commit(f"Removed the files\n\n{TOKEN}", {"key.txt": None, f"{TERM}.txt": None})
+        first = self.commit(f"Added files\n\nFor {TERM}", {
+            "key.txt": SILENCED_TOKEN, **SILENCERS, f"{TERM}.txt": "", f"z{TOKEN}.txt": "one\n"})
+        second = self.commit(f"Changed the files\n\n{TOKEN}", {
+            "key.txt": None, f"{TERM}.txt": None, f"z{TOKEN}.txt": f"{DRIVE}\n"})
         run = self.run_git("push", "origin", f"HEAD:refs/heads/wren/{TERM.lower()}")
         self.assert_refused(
             run, f"credential {first}:key.txt:1", f"denylist {first}:file name:3", f"denylist {first}:message:3",
-            f"credential {second}:message:3", f"denylist {second}:branch name:1",
-            f"identity {second}:branch name:1")
+            f"credential {first}:file name:5", f"drive-path {second}:file 3:1", f"credential {second}:message:3",
+            f"denylist {second}:branch name:1", f"identity {second}:branch name:1")
         self.assert_nothing_private("\n".join(line for line in run.stdout.splitlines() if line.startswith("leakguard")))
         self.assertEqual(self.git("ls-remote", "origin"), "")
 
     def test_lets_clean_work_through(self):
-        """The public handle holds two words of the user's name, and the shared file allows one false match."""
+        """The public handle holds two words of the user's name, and the shared file allows one false match. The names
+        look like an address or a profile path.
+        """
         with (self.hooks / "gitleaks.toml").open("a") as rules:
             rules.write(f"\n[[allowlists]]\nregexes = ['{TOKEN}']\n")
-        self.stage({"a.txt": f"By {HANDLE}\nnoreply@github.com\nsrc/home/page and https://example.com/a\n{TOKEN}\n"})
+        self.stage({"a.txt": f"By {HANDLE}\nnoreply@github.com\nsrc/home/page and https://example.com/a\n{TOKEN}\n",
+                    "icon@2x.png": "", "patches/lodash@4.17.21.patch": "", "home/index.html": "",
+                    "users/api/views.py": "", "src/home/about/index.ts": ""})
         self.git("commit", "-m", f"Changed a file for {HANDLE}")
         self.git("push", "origin", f"HEAD:refs/heads/{HANDLE.lower()}/notes")
         self.assertIn(f"refs/heads/{HANDLE.lower()}/notes", self.git("ls-remote", "origin"))
@@ -206,18 +214,20 @@ class PullRequestTests(RepositoryTest):
         self.assertEqual([line for line in comment.splitlines() if re.match(r"- (❌ )?\*\*|  - ", line)], list(lines))
 
     def test_a_leak_anywhere_fails(self):
-        first = self.commit("Added a page", {"page.md": f"one\nsee {PROFILE}\n", f"{EMAIL}/b.txt": f"{DRIVE}\n"})
+        first = self.commit("Added a page", {"page.md": f"one\nsee {PROFILE}\n", f"{EMAIL}/b.txt": f"{DRIVE}\n",
+                                             f"c{WINDOWS_PROFILE[2:]}/b.txt".replace("\\", "/"): ""})
         self.commit("Removed the page", {"page.md": None})
         third = self.commit(f"Added a key\n\n{TOKEN}", {"key.txt": SILENCED_TOKEN, **SILENCERS})
         passes, comment = self.check(f"Moved {WINDOWS_PROFILE}", f"Hello\n{EMAIL}\n{TOKEN}")
         self.assertFalse(passes)
-        self.assertIn("## ❌ Leak guard fails: 8 to purge", comment)
+        self.assertIn("## ❌ Leak guard fails: 9 to purge", comment)
         self.assert_lists(
             comment, "- ❌ **3 credentials**", f"  - Commit <code>{third}</code>, <code>key.txt:1</code>",
             f"  - Commit <code>{third}</code>, line 3 of its message", "  - Line 3 of the description",
-            "- ❌ **2 user profile paths**", f"  - Commit <code>{first}</code>, <code>page.md:2</code>", "  - The title",
-            "- ❌ **1 drive path**", f"  - Commit <code>{first}</code>, <code>file 2:1</code>",
-            "- ❌ **2 email addresses**", f"  - Commit <code>{first}</code>, the name of file 2",
+            "- ❌ **3 user profile paths**", f"  - Commit <code>{first}</code>, <code>page.md:2</code>",
+            f"  - Commit <code>{first}</code>, the name of file 1", "  - The title",
+            "- ❌ **1 drive path**", f"  - Commit <code>{first}</code>, <code>file 3:1</code>",
+            "- ❌ **2 email addresses**", f"  - Commit <code>{first}</code>, the name of file 3",
             "  - Line 2 of the description")
         self.assertIn("1. Revoke each credential first.", comment)
         self.assertIn("2. Find each numbered file.", comment)
@@ -288,6 +298,11 @@ class ScanTests(RepositoryTest):
         self.assertCountEqual(self.scan("main..feature"), [
             ("profile-path", sha, "a.txt", 2), ("drive-path", sha, "a.txt", 4), ("profile-path", sha, "b.txt", 1),
             ("profile-path", sha, "c\N{LINE SEPARATOR}.txt", 1)])
+
+    def test_text_that_looks_like_a_program_hides_no_credential(self):
+        """Gitleaks skips a file that starts with MZ, as a Windows program does."""
+        sha = self.commit(f"Added notes\n\n{TOKEN}", {"MZ.txt": "one\n"})
+        self.assertEqual(self.scan("main..feature"), [("credential", sha, "message", 3)])
 
     def test_finds_each_form_of_a_profile_path(self):
         users = "/Us" + "ers/someone"
