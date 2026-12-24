@@ -1,0 +1,18 @@
+# Vague verbs that stand in for a specific one. A literal use is fine, such as "land a plane",
+# so this rule only suggests.
+extends: existence
+message: "Does '%s' name a literal action? If not, use the verb for the action."
+level: suggestion
+ignorecase: true
+tokens:
+  - carry
+  - carries
+  - sit
+  - sits
+  - land
+  - lands
+  - surface
+  - surfaces
+  - takes
+  - yields to
+  - gets
