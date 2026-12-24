@@ -1,0 +1,97 @@
+name: Prose quality
+description: Fails a pull request that introduces an error or a warning in its text.
+
+runs:
+  using: composite
+  steps:
+    ## A pull request's merge commit has the base branch as its first parent. The two then differ only by the pull
+    ## request's own changes.
+    - name: Find the changes
+      shell: bash
+      run: |
+        if ! git rev-parse --verify --quiet 'HEAD^2' > /dev/null; then
+          echo "::error::Check out the pull request's merge commit with 'fetch-depth: 2'."
+          exit 1
+        fi
+        out="$RUNNER_TEMP/prose-quality"
+        mkdir -p "$out"
+        git diff --name-only --no-renames -z 'HEAD^1' HEAD > "$out/changed"
+        git diff --name-status --find-renames --diff-filter=R -z 'HEAD^1' HEAD > "$out/renames"
+        ## An unchanged line can give the reason for a suppression. `--text` reads a file that `.gitattributes` calls
+        ## binary.
+        git -c core.quotePath=false diff --find-renames --text --unified=20 'HEAD^1' HEAD > "$out/changes.diff"
+
+    - name: Install Vale
+      shell: bash
+      env:
+        VERSION: 3.33.1
+        SHA256: 72ea3b5b3fd73a06c036e30327feba0d0f90b76bb0921164be389f3feeea6bf1
+      run: |
+        cd "$RUNNER_TEMP/prose-quality"
+        curl --fail --silent --show-error --location --retry 3 --output vale.tar.gz \
+          "https://github.com/vale-cli/vale/releases/download/v$VERSION/vale_${VERSION}_Linux_64-bit.tar.gz"
+        echo "$SHA256  vale.tar.gz" | sha256sum --check
+        tar --extract --file vale.tar.gz vale
+
+    ## The rules come from the version of this repository that the caller pins. They name the public packages, and Vale
+    ## downloads those too.
+    - name: Install the rules
+      shell: bash
+      run: |
+        out="$RUNNER_TEMP/prose-quality"
+        export PATH="$out:$PATH"
+        cat > "$out/rules.ini" <<END
+        StylesPath = $out/styles
+        MinAlertLevel = suggestion
+        Packages = $GITHUB_ACTION_PATH/../../vale/House
+        END
+        vale --no-global --config "$out/rules.ini" sync
+
+    ## Vale runs from the root of each side, because a section of `.vale.ini` matches paths from there. Both sides use
+    ## the pull request's sections, so a change to them never makes an old finding new.
+    - name: Lint
+      shell: bash
+      env:
+        GH_TOKEN: ${{ github.token }}
+        PULL: ${{ github.event.pull_request.number }}
+      run: |
+        out="$RUNNER_TEMP/prose-quality"
+        export PATH="$out:$PATH"
+        ## Vale writes its own error in place of the result.
+        lint() {
+          (cd "$1" && vale --no-global --no-exit --output=JSON --config "$out/$2" .) > "$3" || { cat "$3"; return 1; }
+        }
+        ## The event holds the title and the description from when it happened, and a second run of the job keeps it.
+        gh api "repos/$GITHUB_REPOSITORY/pulls/$PULL" > "$out/api.json"
+        python3 "$GITHUB_ACTION_PATH/../../src/prose.py" text
+        ## Plainsong judges the structure of a page, which a short description doesn't have.
+        { cat "$out/rules.ini"; printf '[{title,description}.md]\nBasedOnStyles = House, A11y\n'; } > "$out/pull.ini"
+        lint "$out/pull" pull.ini "$out/pull.json"
+        git worktree add --quiet --detach "$out/head" HEAD
+        git worktree add --quiet --detach "$out/base" 'HEAD^1'
+        ## The repository's own sections go last, so they win. The lines above its first section stay out, because they
+        ## name the packages and their folder.
+        cp "$out/rules.ini" "$out/files.ini"
+        if [ -f "$out/head/.vale.ini" ]; then
+          sed -n '/^[[:space:]]*\[/,$p' "$out/head/.vale.ini" >> "$out/files.ini"
+        fi
+        lint "$out/head" files.ini "$out/head.json"
+        lint "$out/base" files.ini "$out/base.json"
+
+    ## Applies the gate. It runs after any failed step too, so the comment never shows an older result.
+    - name: Report
+      id: report
+      if: ${{ !cancelled() }}
+      shell: bash
+      run: python3 "$GITHUB_ACTION_PATH/../../src/prose.py"
+
+    ## GitHub gives a pull request from a fork a read-only token. Its report appears only in the job summary.
+    ## With nothing to say, this removes the comment that an earlier push left.
+    - name: Comment
+      if: ${{ !cancelled() && github.event.pull_request.head.repo.full_name == github.repository }}
+      continue-on-error: true
+      uses: marocchino/sticky-pull-request-comment@c3e6139e1aa911ef0265c0fbefdcf036f68acdfe # v4.0.2
+      with:
+        header: prose-quality
+        path: ${{ steps.report.outputs.comment != 'false' && format('{0}/prose-quality/comment.md', runner.temp) || '' }}
+        delete: ${{ steps.report.outputs.comment == 'false' }}
