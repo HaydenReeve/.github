@@ -108,6 +108,41 @@ Copy [`.github/workflows/leak_guard.yml`](.github/workflows/leak_guard.yml) and 
 - A pull request can silence the credential rule with a `.gitleaks.toml` file, a `.gitleaksignore` file, or a `gitleaks:allow` comment. The diff shows it to the reviewer.
 - A second run of an old job reads the title and the description from the time of that job.
 
+## Repository rules
+
+`rulesets/` holds the rules for every repository, and one command shows which repositories differ from them.
+
+```sh
+python src/rulesets.py
+```
+
+It needs Python 3.11 or later, and the [GitHub CLI](https://cli.github.com) with an admin's login. It only reads, and it exits with an error when a repository differs. It finds the repositories on GitHub and skips forks.
+
+- `rulesets/rules.json` holds the four rulesets, the merge settings, and the security settings. In a branch name, `{owner}` stands for the owner's handle in lowercase. They require the `Leak guard` check everywhere.
+- `rulesets/repositories.json` lists each public repository with the other checks it requires. Add `"release_branches": true` to protect `release/*` branches with the rules of the main branch.
+
+### Apply the rules
+
+Name one repository to change only that one, or none to change every one that differs.
+
+```sh
+python src/rulesets.py --apply sts2-ludicrous-speed
+```
+
+The command prints each difference, changes it on GitHub, then reads the repository again and reports what still differs.
+
+- It keeps a required check that `repositories.json` doesn't list, and the repository still counts as different. To stop requiring the check, add `--remove-check "Docs lint"` with its name.
+- Merge the workflow that runs a new check before you list the check. A required check that never runs blocks every pull request.
+
+### Limits
+
+- The report has one line for a private repository. GitHub's free plan gives it no rulesets and no automatic merge, so a check can comment there but can't block. Run the command again after you make the repository public.
+- An admin can still move or delete a version tag.
+- GitHub accepts a tag such as `v1.2.3.4`, because its patterns can't match a version exactly.
+- The rules don't stop a version tag on a commit whose tests fail. Such a tag here doesn't publish a release, but Dependabot can still offer it to other repositories. Tag only a commit that passed its tests on `main`.
+- The command reports a ruleset that `rules.json` doesn't have, and never deletes it.
+- It checks the settings in `rules.json` and no others.
+
 ## Prose rules
 
 `vale/House` is a [Vale](https://vale.sh) package that checks Markdown and code comments.

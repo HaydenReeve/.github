@@ -1,0 +1,10 @@
+{
+  ".github": { "required_checks": ["Unit tests", "House tests"] },
+  "Aseprite-General-Scripts": { "required_checks": [] },
+  "ComfyUI-Better-Strings": { "required_checks": [] },
+  "WindhawkPal": { "required_checks": ["Unit tests"] },
+  "github-ui-tweaks": { "required_checks": [] },
+  "sts2-cosmetic-vanilla-saves": { "required_checks": ["Code quality"] },
+  "sts2-ludicrous-speed": { "required_checks": ["Unit tests", "Code quality"] },
+  "vale-plainsong": { "required_checks": ["Unit tests", "Docs lint"] }
+}
