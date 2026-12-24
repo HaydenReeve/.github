@@ -228,10 +228,14 @@ function Test-TextCredentials {
     # Gitleaks skips a file whose first 100,000 bytes look like a program or a
     # document. Text that starts with MZ does, so the file starts with blank lines.
     $blank = 100000
-    # Gitleaks finds some credentials only before a space, a quote, or the end of a
-    # line, and not in a name such as <credential>.txt. So every line of text comes
-    # again after the last one, with spaces in place of its punctuation.
-    $lines = @($texts.Text) + @($texts.Text -replace '[^\w-]', ' ')
+    # Gitleaks finds some credentials only between spaces or quotes, and not in a name
+    # such as <credential>.txt. So all the text comes again twice with spaces in place
+    # of punctuation. The first copy keeps the characters that many credentials hold.
+    # The second keeps everything inside a word, for a credential with dots or slashes.
+    # Neither keeps a run of dashes, because the first line of a private key would then
+    # look like a whole key beside its own copy.
+    $lines = @($texts.Text) + @($texts.Text -replace '[^\w~+=-]|-{3,}', ' ') +
+        @($texts.Text -replace '(?<!\S)[^\w\s]+|[^\w\s]+(?!\S)', ' ')
     $file = Join-Path $temp 'text'
     [IO.File]::WriteAllText($file, "`n" * $blank + ($lines -join "`n"))
     $found = Get-Credentials 'dir', $file | ForEach-Object { ($_.StartLine - $blank - 1) % $texts.Count }
