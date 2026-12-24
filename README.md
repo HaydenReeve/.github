@@ -51,7 +51,7 @@ Commit each project's `packages.lock.json` if it has one. The build restores in 
 - When a pull request edits the flagged text of an old finding, the finding counts as new.
 - A finding that moves to another file counts as new, unless Git reads the move as a rename of the whole file.
 - The check reads a base branch as broken code when each build error is in a `.cs` file, or has a compiler, SDK, NuGet, or MSBuild code for a mistake in the repository. A base branch whose only solution files are in folders, or whose `global.json` no installed .NET SDK satisfies, also reads as broken code. Any other error counts as a build that didn't finish.
-- Some mistakes give an error like that on every run, such as a package source that no longer exists. The base branch then blocks its own repair, and an owner must lift the required check to merge it.
+- Some mistakes give an error like that on every run, such as a package source that no longer exists. The base branch then blocks its own repair. To merge it, an owner removes the required check from the Main ruleset in the repository's settings, merges, then [applies the rules](#apply-the-rules) again.
 - When a package source is down and NuGet reports only that a package doesn't exist, the base branch reads as broken code. New findings then pass, and the comment says that it couldn't compare them.
 - The check ignores a repository's own `.editorconfig`, `.globalconfig`, and `.DotSettings` files in every folder. It also turns off `TreatWarningsAsErrors` and `WarningsAsErrors`, so an old warning can't stop the build.
 - A pull request can weaken its own check, because GitHub runs the pull request's version of the workflow. The comment names each changed file in `.github/workflows/` and `.github/actions/`, but a changed workflow can also stop the comment. Read those files in the diff before you merge.
@@ -217,7 +217,7 @@ vale sync
 vale test styles/House config.test.yml
 ```
 
-A version tag such as `v1.2.3` publishes a release with `House.zip`. A pre-release tag publishes nothing.
+A version tag such as `v1.2.3` publishes `House.zip` only after the unit tests and the `House` tests pass on its commit. A pre-release tag publishes nothing. Other repositories receive the tag itself, so read the Limits under [Repository rules](#repository-rules) before you tag.
 
 The repository's leak guard blocks commits and pushes that contain personal or machine-specific data. See the [hooks README](.githooks/README.md) to set it up once in each clone.
 
@@ -225,7 +225,8 @@ The repository's leak guard blocks commits and pushes that contain personal or m
 
 - `actions/code-quality/` holds the action, the script that runs the tools, and the .NET rules. Repositories call the action by this path, so it stays here.
 - `actions/leak-guard/` holds the action that runs the leak guard on a pull request.
-- `src/` holds a Python module for each check, which applies its gate and writes its comment.
+- `rulesets/` holds the rules for every repository, and `src/rulesets.py` reports and applies them.
+- `src/` also holds a Python module for each check, which applies its gate and writes its comment.
 - `tests/` holds the tests of the checks. `tests/comments/` holds the comments they expect, and `tests/recorded/` holds real output from the .NET tools.
 - `vale/House/` holds the Vale package. Its folder and the released zip are both named `House`.
 - `vale/tests/` holds the tests of the package.
