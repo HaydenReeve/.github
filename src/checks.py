@@ -258,12 +258,15 @@ def badges(verdict: Verdict, context: Context) -> str:
     return " ".join(strip + [badge(tool, "did not finish", RED, context.run) for tool in verdict.unfinished])
 
 
-def finding_lines(findings: list[Finding], context: Context) -> list[str]:
-    lines = ["  - " + " ".join(filter(None, (
-        link(finding.path, finding.line, context), text(finding.message),
-        f"<code>{text(finding.rule)}</code>" if finding.rule else ""))) for finding in findings]
+def capped(lines: list[str]) -> list[str]:
     rest = len(lines) - LIST_LIMIT
     return lines[:LIST_LIMIT] + ([f"  - {rest:,} more in the job log"] if rest > 0 else [])
+
+
+def finding_lines(findings: list[Finding], context: Context) -> list[str]:
+    return capped(["  - " + " ".join(filter(None, (
+        link(finding.path, finding.line, context), text(finding.message),
+        f"<code>{text(finding.rule)}</code>" if finding.rule else ""))) for finding in findings])
 
 
 def build_errors(findings: list[Finding]) -> list[Finding]:

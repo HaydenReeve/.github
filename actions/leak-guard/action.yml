@@ -31,7 +31,6 @@ runs:
 
     ## Each scan leaves a log of rules and locations. The guard never prints the text it matched.
     - name: Scan
-      continue-on-error: true
       shell: bash
       run: |
         out="$RUNNER_TEMP/leak-guard"
@@ -40,7 +39,7 @@ runs:
         guard 'HEAD^1' > "$out/old.log" || true
         guard 'HEAD^1..HEAD^2' "$out/text" > "$out/new.log" || true
 
-    ## Applies the gate. It runs after any failed step too, so the comment never shows an older result.
+    ## Applies the gate. It also runs after a failed step, to replace the comment from an older run.
     - name: Report
       if: ${{ !cancelled() }}
       shell: bash

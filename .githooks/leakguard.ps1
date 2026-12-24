@@ -1,7 +1,7 @@
 #Requires -Version 7
-# Leak guard for git hooks and CI. Blocks commits and pushes that carry personal
-# or machine-specific data. Findings print the rule name and location only; the
-# matched text is never echoed.
+# Leak guard for git hooks and CI. Blocks commits, pushes, and pull requests that
+# contain personal or machine-specific data. Findings print the rule name and
+# location only; the matched text is never echoed.
 #
 # Usage (the shims in this folder call the first two, and the Leak guard action
 # calls the third):
@@ -33,8 +33,7 @@ if (-not (Get-Command gitleaks -ErrorAction SilentlyContinue)) {
 }
 
 $denylistPath = git config --type=path leakguard.denylist 2>$null
-if (($denylistPath -or $Mode -ne 'ci') -and
-    (-not $denylistPath -or -not (Test-Path -LiteralPath $denylistPath -PathType Leaf))) {
+if ($denylistPath ? -not (Test-Path -LiteralPath $denylistPath -PathType Leaf) : $Mode -ne 'ci') {
     Fail 'denylist is not configured. Set it with: git config --local leakguard.denylist <path>'
 }
 
@@ -125,8 +124,8 @@ function Test-Diff([string[]]$DiffLines, [string]$Prefix) {
 }
 
 $diffOpts = @('-c', 'core.quotePath=false')
-# The empty tree. Git and gitleaks then ignore the repository's .gitattributes,
-# which could otherwise hide a text file from the diff.
+# Points Git at the empty tree for attributes. Git 2.41 and gitleaks then ignore
+# the repository's .gitattributes, which could hide a text file from the diff.
 $env:GIT_ATTR_SOURCE = '4b825dc642cb6eb9a060e54bf8d69288fbee4904'
 
 # Scans one commit's added lines and its message. A merge commit counts only
@@ -146,13 +145,10 @@ function Test-Commit([string]$Sha) {
 
 # Adds a finding for each credential, with its location.
 function Test-Credentials([string[]]$ScanArgs) {
-    $report = New-TemporaryFile
-    gitleaks @ScanArgs --redact --no-banner --log-level warn --report-format json --report-path $report
-    $code = $LASTEXITCODE
-    $leaks = @(Get-Content -Raw -LiteralPath $report | ConvertFrom-Json)
-    Remove-Item -LiteralPath $report
-    if ($code -ne 0 -and -not $leaks) { Fail 'gitleaks did not finish' }
-    foreach ($leak in $leaks) {
+    # With this exit code, only a scan that didn't finish gives another one.
+    $json = gitleaks @ScanArgs --redact --no-banner --log-level warn --exit-code 0 --report-format json --report-path -
+    if ($LASTEXITCODE -ne 0) { Fail 'gitleaks did not finish' }
+    foreach ($leak in ($json | ConvertFrom-Json)) {
         $commit = $leak.Commit ? "$($leak.Commit.Substring(0, 7)):$($leak.File)" : 'text'
         $findings.Add("credential ${commit}:$($leak.StartLine)")
     }

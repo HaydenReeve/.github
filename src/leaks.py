@@ -5,23 +5,24 @@ temporary folder. They name rules and locations, and never the text that a rule 
 import os
 import re
 import sys
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 
-from checks import GREY, LIST_LIMIT, RED, badge, fold, plural, publish, run_page, text
+from checks import GREY, RED, badge, capped, fold, plural, publish, run_page, text
 
 # Each rule's name for one leak, and for several.
 RULES = {"credential": ("credential", "credentials"), "profile-path": ("user profile path", "user profile paths"),
          "drive-path": ("drive path", "drive paths"), "email": ("email address", "email addresses")}
-# Its commits end with a GitHub support address, and its description quotes release notes from other projects.
+# Dependabot's commits end with a GitHub support address, and its descriptions quote release notes from other projects.
 DEPENDABOT = "dependabot[bot]"
 PURGE_DOCS = ("https://docs.github.com/en/authentication/keeping-your-account-and-data-secure/"
               "removing-sensitive-data-from-a-repository")
 
 # One finding, such as `leakguard: email 1a2b3c4:docs/setup.md:12`, `… 1a2b3c4:message:3`, or `… text:1`.
-FINDING = re.compile(r"^leakguard: (?P<rule>[\w-]+) (?:(?P<commit>[0-9a-f]{7}):)?(?P<place>.+):(?P<line>\d+)$")
+FINDING = re.compile(r"^leakguard: (?P<rule>[\w-]+) (?:(?P<commit>[0-9a-f]{7}):)?(?P<place>.+):(?P<line>\d+)$",
+                     re.MULTILINE)
 # The last line of a scan that finished.
-FINISHED = re.compile(r"^leakguard: (?:clean \(|\d+ finding\(s\) in )(?P<commits>\d+) commit\(s\)")
+FINISHED = re.compile(r"^leakguard: (?:clean \(|\d+ finding\(s\) in )(?P<commits>\d+) commit\(s\)", re.MULTILINE)
 
 
 @dataclass(frozen=True)
@@ -48,28 +49,23 @@ class Scan:
 
 def read_scan(log: str) -> Scan | None:
     """Reads one scan. A log without the guard's last line means that the scan did not finish."""
-    lines = log.splitlines()
-    finished = next(filter(None, map(FINISHED.match, reversed(lines))), None)
+    finished = FINISHED.search(log)
     if not finished:
         return None
     leaks = [Leak(match["rule"], match["commit"] or "", match["place"], int(match["line"]))
-             for match in map(FINDING.match, lines) if match]
+             for match in FINDING.finditer(log)]
     # A Windows profile path is also a drive path.
-    profiles = {(leak.commit, leak.place, leak.line) for leak in leaks if leak.rule == "profile-path"}
-    return Scan([leak for leak in leaks if leak.rule != "drive-path" or
-                 (leak.commit, leak.place, leak.line) not in profiles], int(finished["commits"]))
+    repeats = {replace(leak, rule="drive-path") for leak in leaks if leak.rule == "profile-path"}
+    return Scan([leak for leak in leaks if leak not in repeats], int(finished["commits"]))
 
 
 def leak_lines(leaks: list[Leak], mark: str = "") -> list[str]:
     """Lists the leaks under a heading for each rule."""
     lines = []
     for rule, names in RULES.items():
-        found = [leak for leak in leaks if leak.rule == rule]
+        found = [f"  - {leak}" for leak in leaks if leak.rule == rule]
         if found:
-            rest = len(found) - LIST_LIMIT
-            lines += [f"- {mark}**{len(found):,} {names[len(found) > 1]}**",
-                      *(f"  - {leak}" for leak in found[:LIST_LIMIT])]
-            lines += [f"  - {rest:,} more in the job log"] if rest > 0 else []
+            lines += [f"- {mark}**{len(found):,} {names[len(found) > 1]}**", *capped(found)]
     return lines
 
 
@@ -92,10 +88,10 @@ def purge_steps(leaks: list[Leak], base: str) -> list[str]:
         steps += ["Edit the title."]
     if any(not leak.commit and leak.line > 1 for leak in leaks):
         steps += ["Edit the description. Then open its edit history and delete the old revision."]
-    if commits or title:
+    if (commits or title) and any(leak.rule != "credential" for leak in leaks):
         kept = " and ".join(["the old commits"] * commits + ["the old title"] * title)
-        steps += [f"Ask GitHub Support to [remove {kept}]({PURGE_DOCS}). GitHub keeps showing {kept} until then, even "
-                  "after this check passes."]
+        steps += [f"GitHub keeps showing {kept}, even after this check passes. For personal data, ask GitHub Support "
+                  f"to [remove {kept}]({PURGE_DOCS})."]
     return [f"{number}. {step}" for number, step in enumerate(steps, 1)]
 
 
@@ -112,12 +108,12 @@ def markdown(new: Scan | None, old: Scan | None, author: str, base: str, run: st
     elif blocks:
         title = f"❌ Leak guard fails: {len(leaks):,} to purge"
         summary = ["### Results", "", "> [!CAUTION]", "> **Blocks merging.** Everything on this list is already "
-                   "public. Purge every item marked ❌ to merge.", "", *leak_lines(leaks, "❌ "), "",
+                   "on GitHub. Purge every item marked ❌ to merge.", "", *leak_lines(leaks, "❌ "), "",
                    "### How to purge a leak", "", *purge_steps(leaks, base), ""]
     elif leaks:
         title = f"✅ Leak guard passes: {plural(len(leaks), 'finding')} in a Dependabot update"
-        summary = ["### Results", "", "> [!NOTE]", "> Dependabot wrote this text from public sources, so these "
-                   "findings don't block merging.", "", *leak_lines(leaks), ""]
+        summary = ["### Results", "", "> [!NOTE]", "> Dependabot opened this pull request, so these findings "
+                   "don't block merging.", "", *leak_lines(leaks), ""]
     else:
         title = "✅ Leak guard passes: nothing to purge"
         summary = ["The commits, the title, and the description of this pull request don't contain a leak.", ""]
@@ -134,8 +130,8 @@ def markdown(new: Scan | None, old: Scan | None, author: str, base: str, run: st
         "contains `noreply` passes.",
         "- The check reads every commit of the pull request with its message, and the pull request's title and "
         "description. A leak that a later commit deletes still fails.",
-        "- It can't find a private name, because a public check can't hold the list of them. The hooks in `.githooks/` "
-        "check those before each commit and push.",
+        "- It can't find a private name, because a public check can't hold the list of them. The [local "
+        "hooks](https://github.com/HaydenReeve/.github/tree/main/.githooks) check those before each commit and push.",
         "- It names the rule and the place of each leak, and never the text.",
         "- Its script and rules are in [`HaydenReeve/.github`](https://github.com/HaydenReeve/.github)."])
     lines += [f"<sub>Checked {plural(new.commits if new else 0, 'commit')} · [Workflow run]({run})</sub>", ""]

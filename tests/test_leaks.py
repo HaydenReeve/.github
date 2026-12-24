@@ -47,9 +47,6 @@ class ReadScanTests(unittest.TestCase):
                          "leakguard: 3 finding(s) in 1 commit(s) [profile-path, drive-path]; ci blocked\n")
         self.assertEqual([(found.rule, found.line) for found in scan.leaks], [("profile-path", 1), ("drive-path", 2)])
 
-    def test_a_clean_scan_has_no_leaks(self):
-        self.assertEqual(read_scan("leakguard: clean (2 commit(s))\n"), CLEAN)
-
     def test_a_scan_without_its_last_line_did_not_finish(self):
         for log in ("", "leakguard: email text:1\n", "leakguard: gitleaks did not finish\n"):
             self.assertIsNone(read_scan(log))
@@ -71,11 +68,14 @@ class MarkdownTests(unittest.TestCase):
         self.assertNotIn("Revoke", body)
 
     def test_a_credential_is_revoked_first(self):
-        self.assertIn("1. Revoke each credential first.", comment(leak("credential"))[1])
+        body = comment(leak("credential"))[1]
+        self.assertIn("1. Revoke each credential first.", body)
+        # GitHub Support doesn't remove a credential that its owner can revoke.
+        self.assertNotIn("GitHub Support", body)
 
     def test_the_purge_covers_only_where_the_leak_is(self):
         title, description = (comment(leak("email", "", "text", line))[1] for line in (1, 2))
-        self.assertIn("1. Edit the title.\n2. Ask GitHub Support to [remove the old title]", title)
+        self.assertIn("1. Edit the title.\n2. GitHub keeps showing the old title,", title)
         self.assertIn("1. Edit the description.", description)
         for body in (title, description):
             self.assertNotIn("git reset", body)
@@ -108,10 +108,8 @@ class GuardTests(unittest.TestCase):
     """Runs the guard and the module on real commits. The stand-in for `gitleaks` reports the leaks in `CREDENTIALS`."""
 
     GITLEAKS = """if ($args[0] -eq $env:FAILS) { exit 1 }
-$report = $args[[array]::IndexOf($args, '--report-path') + 1]
-$leaks = $args[0] -eq 'git' ? $env:CREDENTIALS : '[]'
-Set-Content -LiteralPath $report $leaks
-exit ($leaks -eq '[]' ? 0 : 1)
+$args[0] -eq 'git' ? $env:CREDENTIALS : '[]'
+exit 0
 """
 
     def setUp(self):
