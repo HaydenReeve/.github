@@ -51,6 +51,10 @@ class ReadScanTests(unittest.TestCase):
         for log in ("", "leakguard: email text:1\n", "leakguard: gitleaks did not finish\n"):
             self.assertIsNone(read_scan(log))
 
+    def test_a_finding_that_the_module_cannot_read_never_passes(self):
+        last = "leakguard: 2 finding(s) in 1 commit(s) [email]; ci blocked\n"
+        self.assertIsNone(read_scan(f"leakguard: email text:1\nleakguard: email with no place\n{last}"))
+
 
 class MarkdownTests(unittest.TestCase):
     def test_a_clean_pull_request_passes(self):
@@ -63,15 +67,15 @@ class MarkdownTests(unittest.TestCase):
         passes, body = comment(leak(), leak(line=13), leak("drive-path"))
         self.assertFalse(passes)
         for part in ("❌ Leak guard fails: 3 to purge", "- ❌ **2 email addresses**", "- ❌ **1 drive path**",
-                     "origin/main HEAD", "remove the old commits"):
+                     "origin/main HEAD", "keeps showing the old commits"):
             self.assertIn(part, body)
         self.assertNotIn("Revoke", body)
 
     def test_a_credential_is_revoked_first(self):
         body = comment(leak("credential"))[1]
         self.assertIn("1. Revoke each credential first.", body)
-        # GitHub Support doesn't remove a credential that its owner can revoke.
-        self.assertNotIn("GitHub Support", body)
+        # GitHub doesn't remove a credential that its owner can revoke.
+        self.assertNotIn("support team", body)
 
     def test_the_purge_covers_only_where_the_leak_is(self):
         title, description = (comment(leak("email", "", "text", line))[1] for line in (1, 2))
@@ -79,7 +83,7 @@ class MarkdownTests(unittest.TestCase):
         self.assertIn("1. Edit the description.", description)
         for body in (title, description):
             self.assertNotIn("git reset", body)
-        self.assertNotIn("GitHub Support", description)
+        self.assertNotIn("support team", description)
 
     def test_a_leak_on_the_base_branch_passes(self):
         passes, body = comment(old=Scan([leak()], 9))
@@ -161,6 +165,22 @@ exit 0
         for private in (PROFILE, DRIVE, EMAIL):
             self.assertNotIn(private, log)
 
+    def test_no_character_hides_a_leak(self):
+        """Each line of the diff keeps its number, so no line can pass as the header of another file."""
+        sha = self.commit("Added files", {"a.txt": f"one\nprogress\r{PROFILE}\r+two\nthree\n{DRIVE}\n",
+                                          "b.txt": f"\N{COMBINING ACUTE ACCENT} {PROFILE}\n",
+                                          "c\N{LINE SEPARATOR}.txt": f"{PROFILE}\n"})
+        self.assertEqual(set(read_scan(self.scan("main..feature")[1]).leaks), {
+            leak("profile-path", sha, "a.txt", 2), leak("drive-path", sha, "a.txt", 4),
+            leak("profile-path", sha, "b.txt", 1), leak("profile-path", sha, "c\N{LINE SEPARATOR}.txt", 1)})
+
+    def test_finds_each_form_of_a_profile_path(self):
+        users = "/Us" + "ers/someone"
+        paths = f"/c{users}/x", f"/mnt/c{users}/x", f"{users}/x", f"C:{users}/x", "C:" + users.replace("/", "\\")
+        self.commit("Added paths", {"a.txt": "\n".join(paths)})
+        found = read_scan(self.scan("main..feature")[1]).leaks
+        self.assertEqual([(leak.rule, leak.line) for leak in found], [("profile-path", line) for line in range(1, 6)])
+
     def test_a_merge_counts_only_its_own_changes(self):
         self.git("switch", "-q", "main")
         self.commit("Old leak", {"old.txt": f"{PROFILE}\n"})
@@ -189,6 +209,8 @@ exit 0
         sha = self.commit("Added a key", {"key.txt": "key\n"})
         self.env["CREDENTIALS"] = json.dumps([{"Commit": sha + "0" * 33, "File": "key.txt", "StartLine": 1}])
         self.assertEqual(read_scan(self.scan("main..feature")[1]).leaks, [leak("credential", sha, "key.txt", 1)])
+        self.env["CREDENTIALS"] = self.env["CREDENTIALS"].replace("key.txt", "a\\nb.txt")
+        self.assertEqual(read_scan(self.scan("main..feature")[1]).leaks, [leak("credential", sha, "a?b.txt", 1)])
 
     def test_a_scan_that_cannot_run_did_not_finish(self):
         (self.out / "text").write_text("Title\n")

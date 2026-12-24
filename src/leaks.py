@@ -22,7 +22,8 @@ PURGE_DOCS = ("https://docs.github.com/en/authentication/keeping-your-account-an
 FINDING = re.compile(r"^leakguard: (?P<rule>[\w-]+) (?:(?P<commit>[0-9a-f]{7}):)?(?P<place>.+):(?P<line>\d+)$",
                      re.MULTILINE)
 # The last line of a scan that finished.
-FINISHED = re.compile(r"^leakguard: (?:clean \(|\d+ finding\(s\) in )(?P<commits>\d+) commit\(s\)", re.MULTILINE)
+FINISHED = re.compile(r"^leakguard: (?:clean \(|(?P<findings>\d+) finding\(s\) in )(?P<commits>\d+) commit\(s\)",
+                      re.MULTILINE)
 
 
 @dataclass(frozen=True)
@@ -48,12 +49,14 @@ class Scan:
 
 
 def read_scan(log: str) -> Scan | None:
-    """Reads one scan. A log without the guard's last line means that the scan did not finish."""
+    """Reads one scan. It gives nothing when the guard's last line is missing, or counts more findings than the log
+    shows, because the scan then did not finish.
+    """
     finished = FINISHED.search(log)
-    if not finished:
-        return None
     leaks = [Leak(match["rule"], match["commit"] or "", match["place"], int(match["line"]))
              for match in FINDING.finditer(log)]
+    if not finished or int(finished["findings"] or 0) != len(leaks):
+        return None
     # A Windows profile path is also a drive path.
     repeats = {replace(leak, rule="drive-path") for leak in leaks if leak.rule == "profile-path"}
     return Scan([leak for leak in leaks if leak not in repeats], int(finished["commits"]))
@@ -82,7 +85,7 @@ def purge_steps(leaks: list[Leak], base: str) -> list[str]:
                   f'   git reset --soft "$(git merge-base origin/{base} HEAD)"\n'
                   "   # Remove each leak from the files and stage them, then write a clean message.\n"
                   "   git commit\n"
-                  "   git push --force-with-lease\n"
+                  "   git push --force-with-lease --force-if-includes\n"
                   "   ```\n"]
     if title:
         steps += ["Edit the title."]
@@ -90,8 +93,8 @@ def purge_steps(leaks: list[Leak], base: str) -> list[str]:
         steps += ["Edit the description. Then open its edit history and delete the old revision."]
     if (commits or title) and any(leak.rule != "credential" for leak in leaks):
         kept = " and ".join(["the old commits"] * commits + ["the old title"] * title)
-        steps += [f"GitHub keeps showing {kept}, even after this check passes. For personal data, ask GitHub Support "
-                  f"to [remove {kept}]({PURGE_DOCS})."]
+        steps += [f"GitHub keeps showing {kept}, even after this check passes. Its support team can "
+                  f"[remove personal data]({PURGE_DOCS}), and it can decline."]
     return [f"{number}. {step}" for number, step in enumerate(steps, 1)]
 
 

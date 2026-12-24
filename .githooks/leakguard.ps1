@@ -76,7 +76,8 @@ $identityTerms = @($Mode -eq 'ci' ? @() : ($identityTerms | Select-Object -Uniqu
 
 $emailPattern = '[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}'
 $patternRules = [ordered]@{
-    'profile-path' = '(?i)\b[A-Z]:[\\/]+Users[\\/]+[^\\/\s]+|(?<![\w.])/(?:Users|home)/[^/\s]+'
+    # The second form includes Git Bash's /c/Users and WSL's /mnt/c/Users.
+    'profile-path' = '(?i)\b[A-Z]:[\\/]+Users[\\/]+[^\\/\s]+|(?<![\w.])(?:(?:/mnt)?/[A-Z])?/(?:Users|home)/[^/\s]+'
     'drive-path'   = '\b[A-Za-z]:[\\/]'
 }
 
@@ -107,11 +108,11 @@ function Test-Diff([string[]]$DiffLines, [string]$Prefix) {
     $file = $null; $newLine = 0; $oldLeft = 0; $newLeft = 0
     foreach ($line in $DiffLines) {
         if ($oldLeft -gt 0 -or $newLeft -gt 0) {
-            if ($line.StartsWith('+')) {
+            if ($line.StartsWith([char]'+')) {
                 Test-Line $line.Substring(1) "$Prefix${file}:$newLine"
                 $newLine++; $newLeft--
             }
-            elseif ($line.StartsWith('-')) { $oldLeft-- }
+            elseif ($line.StartsWith([char]'-')) { $oldLeft-- }
             continue
         }
         if ($line -match '^\+\+\+ (?:b/)?(.*)$') { $file = $Matches[1] }
@@ -128,19 +129,28 @@ $diffOpts = @('-c', 'core.quotePath=false')
 # the repository's .gitattributes, which could hide a text file from the diff.
 $env:GIT_ATTR_SOURCE = '4b825dc642cb6eb9a060e54bf8d69288fbee4904'
 
+# Gives the lines of a diff. PowerShell splits a command's output at a lone
+# carriage return, so git writes the diff to a file.
+function Get-Diff([string[]]$GitArgs) {
+    $file = New-TemporaryFile
+    git @diffOpts @GitArgs -U0 --no-color --no-ext-diff "--output=$file"
+    if ($LASTEXITCODE -ne 0) { Fail "git $GitArgs did not finish" }
+    $text = [IO.File]::ReadAllText($file)
+    Remove-Item -LiteralPath $file
+    return $text -split "`n"
+}
+
 # Scans one commit's added lines and its message. A merge commit counts only
 # what its author changed in the merge, because the merged commits have their own
 # scan. Git can't show that for a merge of three or more branches.
 function Test-Commit([string]$Sha) {
     $short = $Sha.Substring(0, 7)
-    $merges = @(git rev-parse "$Sha^@").Count -gt 2 ? 'first-parent' : 'remerge'
-    $diff = @(git @diffOpts show --format= -U0 --no-color --no-ext-diff --diff-merges=$merges $Sha)
-    if ($LASTEXITCODE -ne 0) { Fail "git could not read commit $short" }
-    Test-Diff $diff "${short}:"
+    $merges = @(git rev-parse "$Sha^@").Count -eq 2 ? 'remerge' : 'first-parent'
+    Test-Diff (Get-Diff 'show', '--format=', "--diff-merges=$merges", $Sha) "${short}:"
+    $message = @(git log -1 --format=%B $Sha)
+    if ($LASTEXITCODE -ne 0) { Fail "git could not read the message of commit $short" }
     $n = 1
-    foreach ($msgLine in @(git log -1 --format=%B $Sha)) {
-        Test-Line $msgLine "${short}:message:$n"; $n++
-    }
+    foreach ($msgLine in $message) { Test-Line $msgLine "${short}:message:$n"; $n++ }
 }
 
 # Adds a finding for each credential, with its location.
@@ -149,7 +159,9 @@ function Test-Credentials([string[]]$ScanArgs) {
     $json = gitleaks @ScanArgs --redact --no-banner --log-level warn --exit-code 0 --report-format json --report-path -
     if ($LASTEXITCODE -ne 0) { Fail 'gitleaks did not finish' }
     foreach ($leak in ($json | ConvertFrom-Json)) {
-        $commit = $leak.Commit ? "$($leak.Commit.Substring(0, 7)):$($leak.File)" : 'text'
+        # A line break in a file's name would split the finding in two.
+        $file = $leak.File -replace '\p{C}', '?'
+        $commit = $leak.Commit ? "$($leak.Commit.Substring(0, 7)):$file" : 'text'
         $findings.Add("credential ${commit}:$($leak.StartLine)")
     }
 }
@@ -158,7 +170,7 @@ function Test-Credentials([string[]]$ScanArgs) {
 
 if ($Mode -eq 'pre-commit') {
     $scope = 'staged changes'
-    Test-Diff @(git @diffOpts diff --cached -U0 --no-color --no-ext-diff) ''
+    Test-Diff (Get-Diff 'diff', '--cached') ''
     gitleaks git --pre-commit --staged --redact --no-banner
     if ($LASTEXITCODE -ne 0) { $findings.Add('credential staged changes (see gitleaks output above)') }
 }
@@ -195,7 +207,7 @@ else {
             Test-Commit $sha
         }
 
-        $logOpts = (@('--diff-merges=remerge', $localSha) + $exclude) -join ' '
+        $logOpts = (@($localSha) + $exclude) -join ' '
         gitleaks git --redact --no-banner "--log-opts=$logOpts"
         if ($LASTEXITCODE -ne 0) { $findings.Add("credential $($parts[0]) (see gitleaks output above)") }
     }

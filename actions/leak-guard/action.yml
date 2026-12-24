@@ -4,14 +4,18 @@ description: Fails a pull request when any of its commits, its title, or its des
 runs:
   using: composite
   steps:
-    ## A pull request's merge commit has the base branch as its first parent and the pull request as its second. The
-    ## pull request's text goes in a file, so no step ever runs it.
+    ## A pull request's merge commit has the base branch as its first parent and the pull request as its second. An
+    ## outdated merge commit would hide the newest commits. The pull request's text goes in a file, so no step runs it.
     - name: Find the pull request's commits
       shell: bash
       run: |
         if [ "$(git rev-parse --is-shallow-repository)" = true ] \
           || ! git rev-parse --verify --quiet 'HEAD^2' > /dev/null; then
           echo "::error::Check out the pull request's merge commit with 'fetch-depth: 0'."
+          exit 1
+        fi
+        if [ "$(git rev-parse 'HEAD^2')" != "$(jq -r .pull_request.head.sha "$GITHUB_EVENT_PATH")" ]; then
+          echo "::error::The merge commit is older than the newest commit. Close and reopen the pull request."
           exit 1
         fi
         mkdir -p "$RUNNER_TEMP/leak-guard"

@@ -84,7 +84,10 @@ Copy [`.github/workflows/leak_guard.yml`](.github/workflows/leak_guard.yml) and 
 - A pass after a rewrite doesn't mean that the leak is gone. GitHub keeps the old commits, and its support team removes only sensitive data that you can't revoke.
 - The check doesn't know any private name, because a public check can't hold the list of them. Only the local hooks apply the `identity` and `denylist` rules.
 - It doesn't search for a credential in a commit message, or in a merge of three or more branches. The other rules do search both.
-- It doesn't read a commit's author name or email address, or the name of a file.
+- It doesn't read a commit's author name or email address, the name of a file, or a file that Git calls binary. Git calls a UTF-16 file binary.
+- A rule can match text that isn't a leak, such as the SSH address of a Git remote, or a web route with a user's name. The hooks apply the same rules, so they block it before the first commit.
+- A pull request can silence the credential rule with a `.gitleaks.toml` file, a `.gitleaksignore` file, or a `gitleaks:allow` comment. The diff shows it to the reviewer.
+- A second run of an old job reads the title and the description from the time of that job.
 
 ## Prose rules
 
