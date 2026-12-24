@@ -69,7 +69,7 @@ Older versions apply the public packages last, so they override these rules.
 
    ```ini
    StylesPath = .vale/styles
-   Packages = https://github.com/HaydenReeve/.github/releases/latest/download/House.zip
+   Packages = https://github.com/HaydenReeve/.github/releases/download/v0.2.0/House.zip
    ```
 
 2. Add `.vale/` to `.gitignore`.
