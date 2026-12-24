@@ -148,12 +148,37 @@ class ParseTests(unittest.TestCase):
         self.assertEqual(found[0].flagged, "unused")
 
     def test_a_version_bump_keeps_an_old_finding_old(self):
-        for text in ("NU1903: Package 'A.Json' {} has a known vulnerability, https://a.b/GHSA-1", ": Package A {} is old."):
+        for text in ("NU1903: Package 'A.Json' {} has a known vulnerability, https://a.b/GHSA-1",
+                     ": Package A {} is old."):
             base, bumped, other = (parse_build(f"A.csproj : warning {line} [A.sln]\n", self.root) for line in (
                 text.format("12.0.1"), text.format("13.0.0-beta.2"), text.format("12.0.1").replace("A", "B")))
             self.assertTrue(gate(base, bumped).passes)
             self.assertFalse(gate(base, other).passes)
             self.assertIn("13.0.0-beta.2", bumped[0].message)
+
+    def test_a_version_bump_keeps_a_finding_in_a_package_old(self):
+        line = "/packages/a.json/{0}/build/A.Json.targets(4,5): warning : A.Json {0} is old. [A.csproj]\n"
+        base, bumped = (parse_build(line.format(version), self.root) for version in ("9.0.0", "9.0.1"))
+        self.assertTrue(gate(base, bumped).passes)
+        inside = [[finding(path=f"docs/{version}/A.cs")] for version in ("9.0.0", "9.0.1")]
+        self.assertFalse(gate(*inside).passes)
+
+    def test_a_number_that_is_not_a_package_version_makes_a_finding_new(self):
+        for origin, message, old, new in (
+                ("A.csproj", "Framework '{}' is out of support.", "net6.0", "net5.0"),
+                ("A.csproj", "Restored for '{}'.", "net8.0-windows7.0", "net8.0-android34.0"),
+                ("A.csproj", "Package '{}' has a known vulnerability.", "A.Shell.14.0", "A.Shell.15.0"),
+                ("A.cs(1,1,1,1)", "Host {} is fixed.", "10.0.0.1", "10.0.0.2")):
+            base, head = (parse_build(f"{origin} : warning X1: {message.format(value)} [A.sln]\n", self.root)
+                          for value in (old, new))
+            self.assertFalse(gate(base, head).passes, new)
+
+    def test_a_second_version_of_an_old_finding_is_the_new_one(self):
+        line = "A.csproj : warning NU1903: Package 'A.Json' {} has a known vulnerability [A.sln]\n"
+        base, head = (parse_build("".join(map(line.format, versions)), self.root)
+                      for versions in (["12.0.1"], ["9.0.1", "12.0.1"]))
+        verdict = gate(base, head)
+        self.assertEqual((verdict.new, verdict.old), (head[:1], head[1:]))
 
     def test_reads_the_origins_msbuild_writes(self):
         log = (f"{self.root}/A.csproj : warning NU1603: Newer found. [{self.root}/A.sln]\n"
@@ -354,7 +379,7 @@ class MarkdownTests(unittest.TestCase):
         body = markdown(gate([finding()], [finding("second")]), CONTEXT)
         self.assertIn("fails: 1 to fix", body)
         self.assertIn("adds 1 finding and clears 1. A cleared finding doesn't make up for a new one. Fix every item "
-                      "below to merge.", body)
+                      "marked ❌ to merge.", body)
         self.assertIn("warnings-1-cf222e", body)
 
     def test_links_each_new_finding(self):
@@ -435,18 +460,19 @@ class MarkdownTests(unittest.TestCase):
     def test_a_tool_with_no_base_result_lists_nothing_as_new(self):
         head = Side([finding(tool=INSPECTION, path="src/Old.cs"), finding()])
         body = markdown(compare(Side([], {INSPECTION}), head, {}), CONTEXT)
-        self.assertIn("The first error there says why. Fix every item below too.", body)
+        self.assertIn("The first error there says why. Fix every item marked ❌ too.", body)
         self.assertIn("A.cs:4", body)
         self.assertNotIn("Old.cs", body)
         self.assertIn("warnings-2-cf222e", body)
-        self.assertIn("warnings-1-6e7781", markdown(compare(Side([], {INSPECTION}), Side(head.findings[:1]), {}), CONTEXT))
+        only_old = Side(head.findings[:1])
+        self.assertIn("warnings-1-6e7781", markdown(compare(Side([], {INSPECTION}), only_old, {}), CONTEXT))
 
     def test_a_base_build_with_no_result_is_not_called_broken(self):
         base = Side([], {COMPILER, INSPECTION, CLEANUP})
         body = markdown(compare(base, Side([finding()]), {}), CONTEXT)
         self.assertIn("passes: 1 finding not compared", body)
-        self.assertIn("The base branch's build gave no result, so the check couldn't compare these findings with it. They "
-                      "don't block merging. If the base branch does build, run the job again.", body)
+        self.assertIn("The base branch's build gave no result, so the check couldn't compare these findings with it. "
+                      "They don't block merging. If the base branch does build, run the job again.", body)
         broken = markdown(compare(base, Side([finding(level="error")], {INSPECTION, CLEANUP}), {}), CONTEXT)
         self.assertIn("The base branch's build gave no result. Fix every error below to merge.", broken)
         for comment in (body, broken):
@@ -525,8 +551,8 @@ class CommandTests(unittest.TestCase):
 
     def test_the_log_calls_a_finding_new_only_after_a_comparison(self):
         (self.out / "head" / "build.log").write_text(self.WARNING)
-        (self.out / "head" / "cleanup.diff").write_text(
-            "diff --git a/A.cs b/A.cs\n--- a/A.cs\n+++ b/A.cs\n@@ -1 +1 @@\n-x  y\n+x y\n")
+        (self.out / "head" / "cleanup.diff").write_bytes(
+            b"diff --git a/A.cs b/A.cs\n--- a/A.cs\n+++ b/A.cs\n@@ -1 +1 @@\n-x  y\n+x y\n")
         (self.out / "base" / "cleanup.diff").unlink()
         self.assertEqual(self.report()[0], 1)
         self.assertIn("\nnew warning: A.cs:1: M X1\n", self.log)

@@ -61,12 +61,19 @@ class Verdict:
     fixed: list[Finding]
     unfinished: list[str]
     broken: bool
+    # The base branch doesn't build, or its build gave no result.
     base_broken: bool
+    base_missing: bool
 
     @property
     def passes(self) -> bool:
         # Without a build of the base branch, nothing says which findings are new. None of them block then.
         return not (self.broken or self.unfinished or (blocking(self.new) and not self.base_broken))
+
+    @property
+    def known(self) -> list[Finding]:
+        """The new findings, without those from a tool in `unfinished`. Nothing says which of its findings are new."""
+        return [finding for finding in self.new if finding.tool not in self.unfinished]
 
 
 @dataclass(frozen=True)
@@ -87,6 +94,8 @@ class Context:
 DIAGNOSTIC = re.compile(
     r"^\s*(?:(?P<origin>.+?)(?:\((?P<region>\d[\d,-]*)\))?\s*:\s+)?(?:[\w ]+ )?(?P<level>warning|error)"
     r"(?: (?P<rule>[\w.-]+))?\s*: (?P<message>.*?)(?: \[[^\[\]]+\])?$")
+# A dotted number, such as the package version `13.0.0-beta.2`. It skips one in a name, such as `net8.0` or `A.14.0`.
+VERSION = re.compile(r"(?<![\w.])v?\d+(?:\.\d+)+(?:[-+][\w-]+(?:[.+][\w-]+)*)?")
 SARIF_LEVELS = {"error": "error", "warning": "warning", "note": "suggestion"}
 # In one file's part of a `git diff`: its path, the first line shown, and the unchanged lines above the first change.
 # Git ends a path that holds a space with a tab.
@@ -100,8 +109,10 @@ def source(path: Path) -> list[str]:
 
 def flagged_text(path: Path, line: int, column: int, end_line: int, end_column: int) -> str:
     """Reads the first line of the text a tool points at. A long finding then stays old when a later line changes."""
-    text = "".join(source(path)[line - 1:line])
-    return " ".join(text[column - 1:end_column - 1 if end_line == line else None].split())
+    # The tools count columns in UTF-16 units of two bytes each.
+    units = "".join(source(path)[line - 1:line]).encode("utf-16-le")
+    units = units[2 * (column - 1):2 * (end_column - 1) if end_line == line else None]
+    return " ".join(units.decode("utf-16-le", "replace").split())
 
 
 def parse_build(log: str, root: Path) -> list[Finding]:
@@ -114,7 +125,8 @@ def parse_build(log: str, root: Path) -> list[Finding]:
             path = (match["origin"] or "").replace("\\", "/").replace(f"{root.as_posix()}/", "")
             message = match["message"].replace(f"{root}{os.sep}", "")
             region = [int(number) for number in re.findall(r"\d+", match["region"] or "0")]
-            flagged = flagged_text(root / path, *region) if len(region) == 4 else ""
+            # A package update changes the version in a message, and the finding stays the same one.
+            flagged = flagged_text(root / path, *region) if len(region) == 4 else VERSION.sub("", message)
             # The whole region tells two warnings on one line apart.
             findings[path, match["region"], match["rule"], message] = Finding(
                 COMPILER, path, region[0], match["rule"] or "", message, match["level"], flagged or message)
@@ -144,7 +156,8 @@ def parse_cleanup(diff: str, _root: Path) -> list[Finding]:
     """Gives each file that cleanup changes one finding. It flags no text, so an untidy file pairs with itself."""
     parts = re.split(r"^(?=diff --git )", diff, flags=re.MULTILINE)
     return [Finding(CLEANUP, change[1], int(change[2]) + change[3].count("\n"), "",
-                    "Untidy file. Cleanup changes this line first.", "warning", "", part) for part in parts if (change := FIRST_CHANGE.search(part))]
+                    "Untidy file. Cleanup changes this line first.", "warning", "", part)
+            for part in parts if (change := FIRST_CHANGE.search(part))]
 
 
 def without_repeats(findings: list[Finding]) -> list[Finding]:
@@ -161,26 +174,41 @@ def blocking(findings: list[Finding]) -> list[Finding]:
     return [finding for finding in findings if finding.level in BLOCKING]
 
 
+def outside(path: str) -> bool:
+    """Tells whether a path is absolute, and so not in the repository, such as a file in a NuGet package."""
+    return path.startswith("/") or ":" in path
+
+
 def compare(base: Side, head: Side, moved: dict[str, str]) -> Verdict:
     """Pairs each finding with one on the base that has the same tool, level, file, rule, and flagged text."""
     # The other tools need a build, so a base that doesn't build has nothing to pair with.
-    base_broken = base.broken or COMPILER in base.unfinished
+    base_missing = COMPILER in base.unfinished
+    base_broken = base.broken or base_missing
 
     def key(finding: Finding, path: str) -> tuple[str, ...]:
-        return finding.tool, finding.level, path, finding.rule or finding.message, finding.flagged
+        # The folder of a package holds its version, which an update changes.
+        path = VERSION.sub("", path) if outside(path) else path
+        return finding.tool, finding.level, path, finding.rule or VERSION.sub("", finding.message), finding.flagged
 
     unpaired = defaultdict(list)
     for finding in () if base_broken else base.findings:
         unpaired[key(finding, moved.get(finding.path, finding.path))].append(finding)
-    old, new = [], []
-    for finding in head.findings:
-        pairs = unpaired[key(finding, finding.path)]
-        (old if pairs else new).append(finding)
-        del pairs[:1]
+    # A finding with the same message pairs first. Otherwise a second version of it could pass as the old one.
+    paired = set()
+    for exact in (True, False):
+        for index, finding in enumerate(head.findings):
+            pairs = [] if index in paired else unpaired[key(finding, finding.path)]
+            match = next((pair for pair in pairs if not exact or pair.message == finding.message), None)
+            if match:
+                pairs.remove(match)
+                paired.add(index)
+    old = [finding for index, finding in enumerate(head.findings) if index in paired]
+    new = [finding for index, finding in enumerate(head.findings) if index not in paired]
     fixed = [finding for findings in unpaired.values() for finding in findings
              if not head.broken and finding.tool not in head.unfinished]
     missing = head.unfinished if base_broken else head.unfinished | base.unfinished
-    return Verdict(new, old, fixed, [tool for tool in TOOLS if tool in missing], head.broken, base_broken)
+    return Verdict(new, old, fixed, [tool for tool in TOOLS if tool in missing], head.broken, base_broken,
+                   base_missing)
 
 
 # ---- The comment ----------------------------------------------------------------------------------------------------
@@ -207,7 +235,7 @@ def badge(label: str, message: str, colour: str, link: str) -> str:
 
 def link(path: str, line: int, context: Context) -> str:
     name = f"<code>{text(path.rsplit('/', 1)[-1])}{f':{line}' if line else ''}</code>"
-    if not path or path.startswith("/") or ":" in path:
+    if not path or outside(path):
         return name if path else ""
     return f"[{name}]({context.blob}/{quote(path)}{f'#L{line}' if line else ''})"
 
@@ -224,7 +252,8 @@ def badges(verdict: Verdict, context: Context) -> str:
         new, old, fixed = (sum(finding.level == level for finding in findings)
                            for findings in (verdict.new, verdict.old, verdict.fixed))
         net = f" {'+' if new > fixed else '−'}{abs(new - fixed):,}" if comparable and new != fixed else ""
-        colour = RED if new and level in BLOCKING and not verdict.base_broken else GREEN if fixed > new else GREY
+        blocks = not verdict.base_broken and any(finding.level == level for finding in blocking(verdict.known))
+        colour = RED if blocks else GREEN if fixed > new else GREY
         strip.append(badge(f"{level}s", f"{new + old:,}{net}", colour, context.run))
     return " ".join(strip + [badge(tool, "did not finish", RED, context.run) for tool in verdict.unfinished])
 
@@ -268,12 +297,11 @@ def fold(summary: str, lines: list[str]) -> list[str]:
 
 
 def markdown(verdict: Verdict, context: Context) -> str:
-    # With no result from a tool on one side, nothing says which of its findings are new.
-    known = [finding for finding in verdict.new if finding.tool not in verdict.unfinished]
-    new, old, fixed = (blocking(findings) for findings in (known, verdict.old, verdict.fixed))
+    new, old, fixed = (blocking(findings) for findings in (verdict.known, verdict.old, verdict.fixed))
     clears = f"This pull request clears {plural(len(fixed), 'finding')}."
-    uncompared = ("The base branch doesn't build, so the check couldn't compare these findings with it. They don't "
-                  "block merging.")
+    problem = "The base branch's build gave no result" if verdict.base_missing else "The base branch doesn't build"
+    uncompared = (f"{problem}, so the check couldn't compare these findings with it. They don't block merging."
+                  + (" If the base branch does build, run the job again." if verdict.base_missing else ""))
     if verdict.passes and new:
         title = f"✅ Code quality passes: {plural(len(new), 'finding')} not compared"
         summary = ["### Results", "", "> [!NOTE]", f"> {uncompared}", "", *results(verdict, new, context), ""]
@@ -284,21 +312,21 @@ def markdown(verdict: Verdict, context: Context) -> str:
     else:
         title = "❌ Code quality fails: " + ("the build is broken" if verdict.broken else "a tool did not finish"
                                             if verdict.unfinished else f"{len(new):,} to fix")
-        reason = ("The base branch doesn't build either. Fix every error below to merge."
+        reason = (f"{problem}{'' if verdict.base_missing else ' either'}. Fix every error below to merge."
                   if verdict.broken and verdict.base_broken else
                   "Fix every error below to merge. The other tools need a build, so they did not run."
                   if verdict.broken else
                   "The badges above name each tool that did not finish. Open the "
                   f"[workflow run]({context.run}) and read the output of the Check step from the top. The first error "
                   "there says why."
-                  + (f" {uncompared if verdict.base_broken else 'Fix every item below too.'}" if new else "")
+                  + (f" {uncompared if verdict.base_broken else 'Fix every item marked ❌ too.'}" if new else "")
                   if verdict.unfinished else
                   f"This pull request adds {plural(len(new), 'finding')} and clears {len(fixed):,}. A cleared finding "
-                  "doesn't make up for a new one. Fix every item below to merge." if fixed else
-                  "Fix every item below to merge.")
+                  "doesn't make up for a new one. Fix every item marked ❌ to merge." if fixed else
+                  "Fix every item marked ❌ to merge.")
         summary = ["### Results", "", "> [!CAUTION]", f"> **Blocks merging.** {reason}", "",
                    *results(verdict, new, context), ""]
-    suggestions = [finding for finding in known if finding.level not in BLOCKING]
+    suggestions = [finding for finding in verdict.known if finding.level not in BLOCKING]
     lines = [f"## {title}", "", badges(verdict, context), "", *summary, "### Details", ""]
     if old:
         lines += fold(f"{plural(len(old), 'finding')} from before this pull request", finding_lines(old, context))
@@ -314,7 +342,7 @@ def markdown(verdict: Verdict, context: Context) -> str:
         "- The check runs the same rules on the base branch and on the pull request. A finding that is on both never "
         "blocks, even when its line moves. If you edit the code that a compiler or inspection finding points at, the "
         "finding counts as new.",
-        "- Each badge shows the total on this pull request, then any change from the base branch. Suggestions never "
+        "- Each badge shows the total for the whole solution, then any change from the base branch. Suggestions never "
         "block.",
         "- Inspection runs `jb inspectcode`. The rules are in "
         "[`HaydenReeve/.github`](https://github.com/HaydenReeve/.github)."])
@@ -365,10 +393,11 @@ def report(out: Path) -> int:
     # Tool text can hold a workflow command. The runner ignores every command until it reads this random token again.
     token = secrets.token_hex()
     print(f"::stop-commands::{token}")
-    for state, findings in (("uncompared" if verdict.base_broken else "new", verdict.new), ("old", verdict.old),
-                            ("fixed", verdict.fixed)):
+    for state, findings in (("new", verdict.new), ("old", verdict.old), ("fixed", verdict.fixed)):
         for finding in findings:
-            print(f"{state} {finding.level}: {finding.path}:{finding.line}: {finding.message} {finding.rule}".rstrip())
+            uncompared = findings is verdict.new and (verdict.base_broken or finding.tool in verdict.unfinished)
+            print(f"{'uncompared' if uncompared else state} {finding.level}: {finding.path}:{finding.line}: "
+                  f"{finding.message} {finding.rule}".rstrip())
             if finding.diff and findings is verdict.new:
                 print(finding.diff)
     print(f"::{token}::")
