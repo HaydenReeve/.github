@@ -1,26 +1,30 @@
 diff --git a/src/App/Faults.cs b/src/App/Faults.cs
-index e760484..dd03928 100644
+index 210a14c..8192978 100644
 --- a/src/App/Faults.cs
 +++ b/src/App/Faults.cs
-@@ -18,6 +18,6 @@ public static class Faults
+@@ -33,7 +33,7 @@ public static class Faults
  
-     public static string Name(int number)
+     internal static string Name(int number)
      {
 -        return number.ToString().ToString();
 +        return number.ToString();
      }
- }
+ 
+     internal static void Style(StringBuilder text)
 diff --git a/src/App/Old.cs b/src/App/Old.cs
-index 27437f7..f8797c6 100644
+index 640e69a..b1f30b9 100644
 --- a/src/App/Old.cs
 +++ b/src/App/Old.cs
-@@ -4,11 +4,11 @@ public static class Old
+@@ -4,7 +4,7 @@ internal static class Old
  {
      public static int Length(string? name)
      {
--        return  name.Length;
-+        return name.Length;
+-        return  name?.Length ?? 0;
++        return name?.Length ?? 0;
      }
+ 
+     public static int Count(string? word)
+@@ -14,6 +14,6 @@ internal static class Old
  
      public static string Name(int number)
      {
@@ -29,10 +33,10 @@ index 27437f7..f8797c6 100644
      }
  }
 diff --git a/src/App/Untidy.cs b/src/App/Untidy.cs
-index 16a95eb..701825b 100644
+index f883b92..e1deba4 100644
 --- a/src/App/Untidy.cs
 +++ b/src/App/Untidy.cs
-@@ -5,9 +5,9 @@ public static class Untidy
+@@ -5,9 +5,9 @@ internal static class Untidy
      private static int Second(int number)
      {
  #if NEVER

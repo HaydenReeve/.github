@@ -173,7 +173,8 @@ def parse_build(log: str, root: Path) -> list[Finding]:
                 COMPILER, path, region[0], match["rule"] or "", message, match["level"], flagged or message)
         elif not findings:
             raise ValueError(f"The build log opens with a line that is neither a warning nor an error: {line}")
-    return list(findings.values())
+    # The analysers run side by side. A build writes its findings in another order each time.
+    return sorted(findings.values(), key=lambda finding: (finding.path, finding.line, finding.rule))
 
 
 def parse_inspection(sarif: str, root: Path) -> list[Finding]:
@@ -215,8 +216,9 @@ SUPPRESSIONS = {
         r"<auto-?generated|\b(?:SuppressMessage|GeneratedCode)(?:Attribute)?\s*\(", re.IGNORECASE),
     ".csproj": re.compile(
         r"(?<!</)\b(?:\w*NoWarn|\w*WarningsAsMessages|WarnAsMessage|WarningLevel|CodeAnalysisRuleSet|"
-        r"NuGetAuditSuppress)\b|\b(?:Nullable|NuGetAudit|RunAnalyzers\w*|EnableNETAnalyzers|EnforceCodeStyleInBuild)"
-        r"(?:=|\b[^>]*>)\s*(?:disable|false|annotations)", re.IGNORECASE)}
+        r"NuGetAuditSuppress)\b|\b(?:Nullable|NuGetAudit|RunAnalyzers\w*|EnableNETAnalyzers|EnforceCodeStyleInBuild|"
+        r"Analysis(?:Mode|Level)\w*)(?:=|\b[^>]*>)\s*(?:disable|false|annotations|"
+        r"(?:[\w.]+-)?(?:none|AllDisabledByDefault))", re.IGNORECASE)}
 SUPPRESSIONS |= dict.fromkeys((".props", ".targets", ".rsp", ".user"), SUPPRESSIONS[".csproj"])
 # A reason on the suppression's own line, as a second comment or after a dash.
 REASON = re.compile(r"(?://|<!--|\s[-–—]+\s)(.*)")
@@ -432,7 +434,7 @@ def results(verdict: Verdict, new: list[Finding], context: Context) -> list[str]
             lines += ["", "  These commands clean up the whole solution, including files that were untidy before this "
                       "pull request. Commit only the files listed above. The job log lists every file and shows each "
                       "change.", "", "  ```sh", "  dotnet tool restore",
-                      f'  dotnet jb cleanupcode {context.target} --profile="Custom: Full Cleanup" '
+                      f'  dotnet jb cleanupcode {context.target} --include="**/*.cs" --profile="Custom: Full Cleanup" '
                       '--disable-settings-layers="GlobalAll;GlobalPerProduct"', "  ```"]
     return lines + unchecked(verdict.change, context)
 
