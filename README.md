@@ -27,7 +27,7 @@ A file is untidy when `jb cleanupcode` would change it. Each untidy file counts 
 | A changed file in `.github/workflows/` or `.github/actions/` | Passes, and the comment names it |
 | A build that fails, or a tool that doesn't finish | Fails |
 | A base branch whose build doesn't finish, such as after a failed package download or a crash | Fails, and the comment asks you to run the job again |
-| A base branch that doesn't compile, or whose `global.json` rules out the .NET 10 SDK | Passes when nothing else in this table fails. The comment lists the findings, which don't block. |
+| A base branch that doesn't compile, or whose `global.json` no installed .NET SDK satisfies | Passes when nothing else in this table fails. The comment lists the findings, which don't block. |
 | A base branch with no solution file | Every finding is new |
 | A pull request that changes no .NET file, workflow, or file in `.github/actions/` | Passes, with no comment |
 

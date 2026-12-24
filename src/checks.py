@@ -128,7 +128,11 @@ DIAGNOSTIC = re.compile(
     r"(?: (?P<rule>[\w.-]+))?\s*: (?P<message>.*?)(?: \[[^\[\]]+\])?$")
 # The code of an error that a mistake in the repository causes. `setup` marks the errors that `inspect.sh` writes. Any
 # other error, such as a failed download, a full disk, or a crash, says nothing about the code.
-MISTAKE = re.compile(r"setup$|CS(?!0016$|2012$)\d|NETSDK|NU1(?!301$)|MSB(?:40(?!18$)|50)")
+MISTAKE = re.compile(r"setup$|CS\d|NETSDK|NU1|MSB40|MSB50")
+# The codes in those ranges that report a failed write, a crash, a stopped task, or a package source that is down.
+INTERRUPTED = frozenset((
+    "CS0016", "CS0041", "CS1569", "CS2012", "CS7038", "CS8013", "CS8104", "CS8751", "NU1301", "MSB4014", "MSB4015",
+    "MSB4016", "MSB4017", "MSB4018", "MSB5002", "MSB5003", "MSB5018", "MSB5021"))
 # A dotted number, such as the package version `13.0.0-beta.2`. It skips one in a name, such as `net8.0` or `A.14.0`.
 VERSION = re.compile(r"(?<![\w.])v?\d+(?:\.\d+)+(?:[-+][\w-]+(?:[.+][\w-]+)*)?")
 SARIF_LEVELS = {"error": "error", "warning": "warning", "note": "suggestion"}
@@ -397,7 +401,7 @@ def build_errors(findings: list[Finding]) -> list[Finding]:
 
 def mistake(error: Finding) -> bool:
     """Tells whether a build error describes the code. With any other error, the base branch has no result."""
-    return error.path.lower().endswith(".cs") or bool(MISTAKE.match(error.rule))
+    return error.path.lower().endswith(".cs") or bool(MISTAKE.match(error.rule)) and error.rule not in INTERRUPTED
 
 
 def results(verdict: Verdict, new: list[Finding], context: Context) -> list[str]:

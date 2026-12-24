@@ -31,6 +31,11 @@ NO_RESULT = (
     "MSBUILD : error MSB4166: Child node \"2\" exited prematurely. Shutting down.\n",
     "/sdk/Microsoft.CSharp.Core.targets(89,5): error MSB6006: \"csc.dll\" exited with code 137. [{root}/App.csproj]\n",
     "CSC : error CS0016: Could not write to output file 'A.dll' -- 'No space left on device' [{root}/App.csproj]\n",
+    "CSC : error CS8104: An error occurred while writing the output file: System.IO.IOException: No space left on "
+    "device. [{root}/App.csproj]\n",
+    "MSBUILD : error MSB4014: The build stopped unexpectedly because of an internal failure.\n",
+    "MSBUILD : error MSB5003: Failed to create a temporary file. Temporary files folder is full or its path is "
+    "incorrect. No space left on device\n",
     # The next project then can't find what the first one didn't write.
     "/sdk/Microsoft.Common.targets(5,5): error MSB3021: Unable to copy file \"A.dll\". No space left on device\n"
     "CSC : error CS0006: Metadata file 'A.dll' could not be found [{root}/App.csproj]\n")
