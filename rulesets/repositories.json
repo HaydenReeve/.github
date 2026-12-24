@@ -1,10 +1,10 @@
 {
-  ".github": { "required_checks": ["Unit tests", "House tests"], "tested_tags": ["Unit tests", "House tests"] },
-  "Aseprite-General-Scripts": { "required_checks": [] },
-  "ComfyUI-Better-Strings": { "required_checks": [] },
-  "WindhawkPal": { "required_checks": ["Unit tests"] },
-  "github-ui-tweaks": { "required_checks": [] },
-  "sts2-cosmetic-vanilla-saves": { "required_checks": ["Code quality"] },
-  "sts2-ludicrous-speed": { "required_checks": ["Unit tests", "Code quality"] },
-  "vale-plainsong": { "required_checks": ["Unit tests", "Docs lint"] }
+  ".github": { "required_checks": ["Unit tests", "House tests", "Prose quality"], "tested_tags": ["Unit tests", "House tests"] },
+  "Aseprite-General-Scripts": { "required_checks": ["Unit tests", "Prose quality"] },
+  "ComfyUI-Better-Strings": { "required_checks": ["Unit tests", "Prose quality"] },
+  "WindhawkPal": { "required_checks": ["Unit tests", "Prose quality"] },
+  "github-ui-tweaks": { "required_checks": ["Unit tests", "Prose quality"] },
+  "sts2-cosmetic-vanilla-saves": { "required_checks": ["Unit tests", "Code quality", "Prose quality"] },
+  "sts2-ludicrous-speed": { "required_checks": ["Unit tests", "Code quality", "Prose quality"] },
+  "vale-plainsong": { "required_checks": ["Unit tests", "Prose quality"] }
 }

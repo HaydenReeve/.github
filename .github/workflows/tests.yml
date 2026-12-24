@@ -64,11 +64,7 @@ jobs:
       ## Runs after a failed setup step too, so the comment says that the tests didn't start.
       - name: Check
         if: ${{ !cancelled() }}
-        uses: ./actions/unit-tests
+        ## A pull request here can break the check itself, so this calls a released version of it.
+        uses: HaydenReeve/.github/actions/unit-tests@v0.5.0
         with:
           command: python3 -m unittest discover -s tests
-
-      ## The check above comes from the pull request, which can break it, so its pass proves nothing here. Once a
-      ## release has the check, call that version in place of both steps.
-      - name: Test without the check
-        run: python3 -m unittest discover -s tests

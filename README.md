@@ -106,8 +106,7 @@ Then copy [`.github/workflows/tests.yml`](.github/workflows/tests.yml) and fit i
 1. Remove `workflow_call` and its comment, unless your release calls this workflow. If it does, give the calling job the `pull-requests: write` permission.
 2. Replace the steps between `Check out` and `Check` with the ones that install your tools. On Windows, `runs-on` is `windows-latest`.
 3. End the `Check` step with `uses: ./.github/actions/unit-tests`, without a `with`.
-4. Remove the step after `Check`. Only this repository needs it, because its pull requests can change the check itself.
-5. If the setup is slow, raise `timeout-minutes`. The job needs time for the setup, 10 minutes of tests, and the comment.
+4. If the setup is slow, raise `timeout-minutes`. The job needs time for the setup, 10 minutes of tests, and the comment.
 
 Next, list `/.github/actions/unit-tests` under `directories` in `.github/dependabot.yml`. Dependabot then updates the version, as it does for the other checks in [`sts2-ludicrous-speed`](https://github.com/HaydenReeve/sts2-ludicrous-speed). Last, after you merge the workflow, require the `Unit tests` check. In this repository, add it to your repository's `required_checks` in `rulesets/repositories.json`, then [apply the rules](#apply-the-rules).
 
