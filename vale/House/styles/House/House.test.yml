@@ -1,0 +1,61 @@
+- name: flags a US spelling
+  rule: Spelling.yml
+  input: The Behavior changed.
+  want: |
+    1:5:House.Spelling:Use Australian spelling: 'behaviour' instead of 'Behavior'.
+- name: passes a US spelling in a code span
+  rule: Spelling.yml
+  input: The `behavior` field changed.
+  want: ''
+- name: flags a banned word
+  rule: BannedWords.yml
+  input: The parser is robust.
+  want: |
+    1:15:House.BannedWords:Cut 'robust', or replace it with the plain word.
+- name: flags a banned phrase with any verb
+  rule: BannedWords.yml
+  input: This one is worth reading.
+  contains: worth reading
+- name: flags a placeholder verb
+  rule: PlaceholderVerbs.yml
+  input: The change lands today.
+  want: |
+    1:12:House.PlaceholderVerbs:Does 'lands' name a literal action? If not, use the verb for the action.
+- name: flags a "nobody" clause on a noun
+  rule: NobodyClause.yml
+  input: It adds a feature nobody asked for.
+  contains: nobody asked for
+- name: flags a "nobody" clause after "that"
+  rule: NobodyClause.yml
+  input: It repeats a claim that nobody has checked.
+  contains: that nobody has checked
+- name: passes a full sentence about nobody
+  rule: NobodyClause.yml
+  input: Nobody has checked the claim yet.
+  want: ''
+- name: passes a habit
+  rule: NobodyClause.yml
+  input: It opens a port nobody uses.
+  want: ''
+- name: passes a clause after a conjunction
+  rule: NobodyClause.yml
+  input: The page was quiet, so nobody asked.
+  want: ''
+- name: flags a footer that credits a tool
+  rule: AttributionFooter.yml
+  input: Generated with [Claude Code](https://example.com)
+  contains: House.AttributionFooter
+- name: flags an authorship line
+  rule: AttributionFooter.yml
+  input: |
+    A summary.
+
+    Authored by Claude
+  contains: House.AttributionFooter
+- name: passes a badge and a commit trailer
+  rule: AttributionFooter.yml
+  input: |
+    ![Authored by Claude](https://example.com/badge.svg)
+
+    Co-Authored-By: Claude
+  want: ''

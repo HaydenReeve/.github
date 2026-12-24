@@ -1,0 +1,25 @@
+# Filler words, and words with a plainer replacement.
+extends: existence
+message: "Cut '%s', or replace it with the plain word."
+level: warning
+ignorecase: true
+tokens:
+  - delve
+  - leverage
+  - robust
+  - tapestry
+  - testament
+  - honest
+  - honestly
+  - crux
+  - load-bearing
+  - various stakeholders
+  - going forward
+  - here's the thing
+  - the key insight is
+  - worth noting
+  - worth \w+ing
+  - the real \w+
+  - at a more fundamental level
+  - genuinely
+  - cleanly

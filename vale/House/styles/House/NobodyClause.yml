@@ -1,0 +1,10 @@
+# A "nobody" clause added to a noun, such as "a feature nobody asked for" or "a claim that nobody has checked".
+# A sentence of its own passes, such as "Nobody has checked the claim yet." So does a habit, such as "a port nobody uses".
+extends: existence
+message: "Replace '%s' with one word, such as 'unchecked', or say it in its own sentence."
+level: warning
+ignorecase: true
+nonword: true
+tokens:
+  # The lookbehind skips a full clause, such as "so nobody asked" or "confirmed that nobody has read it".
+  - '(?<!\b(?:and|or|but|so|because|since|as|if|when|while|where|until|unless|once|though|although|whether|that|which|what|why|how|who|whom|before|after|than|then|now|still|yet|is|are|was|were|be|there|\w+ly|says|said|means|meant|knows?|knew|found|shows|showed|noted|reported|confirms|confirmed|assumes|assumed|ensures?|ensured|suggests|suggested|tells?|told|proves|proved|leaves?|leaving|left|far) )(?:(?<=[\w’''`)"”*] )|(?<=[\w’''`)"”*], )(?=that |which ))(?:that |which )?(?:nobody|no one|no-one)(?: else)?(?: (?:has|had|have)(?: ever| yet| actually)? [\w’''-]+| (?:ever |actually |even )?(?:\w+ed|read|re-read|wrote|chose|made|saw|knew|set|caught|thought|ran|re-ran|took|gave|did|got|found|said|told|built|sought))\b(?: (?:for|to|about|at|on|with)\b)?'

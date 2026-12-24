@@ -86,6 +86,50 @@ Copy [`.github/workflows/leak_guard.yml`](.github/workflows/leak_guard.yml) and 
 - It doesn't search for a credential in a commit message, or in a merge of three or more branches. The other rules do search both.
 - It doesn't read a commit's author name or email address, or the name of a file.
 
+## Prose rules
+
+`vale/House` is a [Vale](https://vale.sh) package that checks Markdown and code comments.
+
+It reads comments in `.cpp`, `.cs`, `.css`, `.h`, `.js`, `.lua`, `.mjs`, `.ps1`, `.py`, `.ts`, and `.tsx` files. Its own `House` style checks Australian spelling, banned words, vague verbs, clauses such as "nobody asked for", and footers that say Claude wrote the text. The package also switches on rules from 13 public packages, and runs [Plainsong](https://github.com/HaydenReeve/vale-plainsong) on Markdown.
+
+| Level | What to do |
+| --- | --- |
+| Error | Fix it |
+| Warning | Fix it before you ask for a review |
+| Suggestion | Weigh it, and leave the text when it reads better as it is |
+
+### Use it
+
+Each repository needs Vale 3.33.1 or later and a short `.vale.ini`.
+
+Older versions apply the public packages last, so they override these rules.
+
+1. Add this `.vale.ini` to the root of your repository:
+
+   ```ini
+   StylesPath = .vale/styles
+   Packages = https://github.com/HaydenReeve/.github/releases/download/v0.2.0/House.zip
+   ```
+
+2. Add `.vale/` to `.gitignore`.
+3. Run `vale sync`, then `vale .`.
+
+### Change a rule
+
+Settings in your `.vale.ini` apply after the package's own.
+
+Start a Markdown section with `[**/*.md]`, because this package overrides many settings in a plain `[*.md]` section. For example, these lines switch off one rule in Markdown, and every rule in a folder of quoted text:
+
+```ini
+[**/*.md]
+Microsoft.Adverbs = NO
+
+[quotes/**]
+BasedOnStyles =
+```
+
+Put an identifier in backticks to exempt it, such as `` `color` ``. That works in Markdown and in most comments. It doesn't work in PowerShell comments, or inside a tag such as `<summary>`. In a C# comment, use `<c>color</c>`.
+
 ## Development
 
 Run the tests from the repository root, in Git Bash on Windows. They need Git, PowerShell 7, and Python 3.11 or later.
@@ -93,6 +137,16 @@ Run the tests from the repository root, in Git Bash on Windows. They need Git, P
 ```sh
 python -m unittest discover -s tests
 ```
+
+The `House` tests need Vale 3.33.1 or later. They install the package with `vale sync`, then run it on short samples.
+
+```sh
+cd vale/tests
+vale sync
+vale test styles/House config.test.yml
+```
+
+A version tag such as `v1.2.3` publishes a release with `House.zip`. A pre-release tag publishes nothing.
 
 The repository's leak guard blocks commits and pushes that contain personal or machine-specific data. See the [hooks README](.githooks/README.md) to set it up once in each clone.
 
@@ -102,8 +156,10 @@ The repository's leak guard blocks commits and pushes that contain personal or m
 - `actions/leak-guard/` holds the action that runs the leak guard on a pull request.
 - `src/` holds a Python module for each check, which applies its gate and writes its comment.
 - `tests/` holds the unit tests of the modules and of the scripts that run the tools.
+- `vale/House/` holds the Vale package. Its folder and the released zip are both named `House`.
+- `vale/tests/` holds the tests of the package.
 - `.githooks/` holds the leak guard's script and git hooks.
-- `.github/workflows/` holds the test and leak guard workflows.
+- `.github/workflows/` holds the test workflows, the leak guard workflow, and the release.
 
 ## Licence
 
