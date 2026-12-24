@@ -11,7 +11,7 @@
   - [<code>Faults.cs:9</code>](https://github.com/o/r/blob/abcdef1234567/src/App/Faults.cs#L9) Dereference of a possibly null reference. <code>CS8602</code>
 - ❌ **2 newly untidy files**
   - [<code>Faults.cs:21</code>](https://github.com/o/r/blob/abcdef1234567/src/App/Faults.cs#L21) Untidy file. Cleanup changes this line first.
-  - [<code>Untidy.cs:7</code>](https://github.com/o/r/blob/abcdef1234567/src/App/Untidy.cs#L7) Untidy file. Cleanup changes this line first.
+  - [<code>Untidy.cs:8</code>](https://github.com/o/r/blob/abcdef1234567/src/App/Untidy.cs#L8) Untidy file. Cleanup changes this line first.
 
   These commands clean up the whole solution, including files that were untidy before this pull request. Commit only the files listed above. The job log lists every file and shows each change.
 

@@ -29,13 +29,16 @@ index 27437f7..f8797c6 100644
      }
  }
 diff --git a/src/App/Untidy.cs b/src/App/Untidy.cs
-index 1184712..b9daba6 100644
+index 16a95eb..701825b 100644
 --- a/src/App/Untidy.cs
 +++ b/src/App/Untidy.cs
-@@ -4,7 +4,7 @@ public static class Untidy
- {
+@@ -5,9 +5,9 @@ public static class Untidy
      private static int Second(int number)
      {
+ #if NEVER
+-        return  number;
++        return number;
+ #endif
 -        var next = number + 1;
 +        int next = number + 1;
          return next * next;

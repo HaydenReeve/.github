@@ -1,7 +1,7 @@
 """Gives the shared check module the results of the tools, and reads the exit code and the comment.
 
 `recorded/` holds what `dotnet` and `jb` wrote about the seeded pull request, with `{root}` in place of the folder they
-ran in. `test_real_tools.py` runs the tools again.
+ran in. Each inspection report keeps only the fields that the check reads. `test_real_tools.py` runs the tools again.
 """
 
 import json
@@ -14,18 +14,26 @@ from code_quality import (
     ACTION, BASE, BROKEN, CLEAN, FAULTY, INSPECT_BASE, INSPECT_HEAD, REPORT, ROOT, SCOPE, PullRequest, expected)
 
 EMPTY = '{"runs": [{"results": []}]}'
-# A failed download, in each way that NuGet reports one.
-DOWNLOADS = (
+# What a build writes when a download fails, and then what it writes when something stops it.
+NO_RESULT = (
     "/sdk/NuGet.targets(196,5): error : Failed to download package 'Some.Package.1.0.0' from "
     "'https://api.nuget.org/some.package.1.0.0.nupkg'. [{root}/App.sln]\n"
     "/sdk/NuGet.targets(196,5): error : Response status code does not indicate success: 503. [{root}/App.sln]\n",
+    "/sdk/NuGet.targets(196,5): error : The feed 'nuget.org' lists package 'Some.Package.1.0.0' but multiple "
+    "attempts to download the nupkg have failed. The feed is invalid, or packages were removed. [{root}/App.sln]\n",
     "{root}/App.csproj : error NU1301: Unable to load the service index for source https://api.nuget.org/index.json. "
     "[{root}/App.sln]\n",
     "{root}/App.csproj : error : Could not resolve SDK \"Some.Sdk\".\n"
     "{root}/App.csproj : error :   Failed to download package 'Some.Sdk.1.0.0' from 'https://api.nuget.org/some'.\n"
     "{root}/App.csproj : error MSB4236: The SDK 'Some.Sdk/1.0.0' specified could not be found.\n",
     "{root}/App.csproj : warning : Unable to load the service index for source https://api.nuget.org/index.json.\n"
-    "{root}/App.csproj : error MSB4236: The SDK 'Some.Sdk/1.0.0' specified could not be found.\n")
+    "{root}/App.csproj : error MSB4236: The SDK 'Some.Sdk/1.0.0' specified could not be found.\n",
+    "MSBUILD : error MSB4166: Child node \"2\" exited prematurely. Shutting down.\n",
+    "/sdk/Microsoft.CSharp.Core.targets(89,5): error MSB6006: \"csc.dll\" exited with code 137. [{root}/App.csproj]\n",
+    "CSC : error CS0016: Could not write to output file 'A.dll' -- 'No space left on device' [{root}/App.csproj]\n",
+    # The next project then can't find what the first one didn't write.
+    "/sdk/Microsoft.Common.targets(5,5): error MSB3021: Unable to copy file \"A.dll\". No space left on device\n"
+    "CSC : error CS0006: Metadata file 'A.dll' could not be found [{root}/App.csproj]\n")
 
 
 class ReportTests(unittest.TestCase):
@@ -79,7 +87,7 @@ class CommentTests(ReportTests):
         self.recorded("head", "faulty", FAULTY)
         (self.pull.out / "changes.diff").write_text(
             "diff --git a/src/App/Faults.cs b/src/App/Faults.cs\n--- a/src/App/Faults.cs\n+++ b/src/App/Faults.cs\n"
-            "@@ -12,0 +14 @@\n+#pragma warning disable CS8602\n")
+            "@@ -12,0 +14 @@\n+#pragma warning disable CS8602\n", newline="\n")
         (self.pull.out / "checks").write_text(".github/workflows/code_quality.yml\0")
         (self.pull.out / "head" / "outside").write_text("src/Outside/Outside.csproj\n")
         self.check("fails", 1)
@@ -100,9 +108,9 @@ class CommentTests(ReportTests):
         self.check("repair", 0)
         self.assertNotIn("::error::", self.log)
 
-    def test_a_failed_download_on_the_base_branch(self):
+    def test_a_base_branch_whose_build_does_not_finish(self):
         self.recorded("head", "clean", CLEAN)
-        for log in DOWNLOADS:
+        for log in NO_RESULT:
             with self.subTest(log):
                 self.write("base", BASE, log, None, None)
                 self.check("no_base_result", 1)
@@ -123,7 +131,7 @@ class CommentTests(ReportTests):
         self.write("head", {}, build.replace("New", "Old") + build, json.dumps({"runs": [{"results": results}]}), diff)
         (self.pull.out / "changes.diff").write_text("diff --git a/A.cs b/A.cs\n+++ b/A.cs\n@@ -0,0 +1 @@\n" + "".join(
             f"+#pragma warning disable {'$' * 900}{number} {reason}\n"
-            for number in range(30) for reason in ("", "// A reason in words " + "$" * 900)))
+            for number in range(30) for reason in ("", "// A reason in words " + "$" * 900)), newline="\n")
         for name, separator in (("head/outside", "\n"), ("checks", "\0")):
             (self.pull.out / name).write_text("".join("$" * 200 + f"{number}{separator}" for number in range(30)))
         self.assertEqual(self.report(), 1)
@@ -252,7 +260,7 @@ class GateTests(ReportTests):
         for side in ("base", "head"):
             for result in ({"build": None}, {"inspection": None}, {"cleanup": None}, {"build": "Not a build log.\n"},
                            {"inspection": "{"}, {"inspection": '{"runs": []}'}, {"inspection": failed},
-                           *({"build": log} for log in DOWNLOADS)):
+                           *({"build": log} for log in NO_RESULT)):
                 with self.subTest(side=side, result=result):
                     self.write("base", {})
                     self.write("head", {})
@@ -260,10 +268,16 @@ class GateTests(ReportTests):
                     self.assertEqual(self.report(), 1)
                     self.assertIn("Run the job again", self.pull.comment)
 
-    def test_a_package_that_does_not_exist_is_a_broken_build(self):
-        self.write("base", {}, "{root}/A.csproj : error NU1101: Unable to find package A. [{root}/A.sln]\n", None, None)
+    def test_a_mistake_on_the_base_branch_lets_its_repair_through(self):
         self.write("head", {})
-        self.assertEqual(self.report(), 0)
+        for error in ("{root}/A.csproj : error NU1101: Unable to find package A. [{root}/A.sln]\n",
+                      "/sdk/Sdk.targets(1,5): error NETSDK1045: The current .NET SDK doesn't support .NET 99.0.\n",
+                      "CSC : error CS5001: Program does not contain a static 'Main' method [{root}/A.csproj]\n",
+                      "{root}/A.csproj(9,1): error MSB4025: The project file could not be loaded.\n",
+                      "{root}/A.cs(1,1,1,2): error GD0001: Missing partial modifier. [{root}/A.csproj]\n"):
+            with self.subTest(error):
+                self.write("base", {}, error, None, None)
+                self.assertEqual(self.report(), 0)
 
     def test_the_comment_quotes_each_line_that_msbuild_writes(self):
         self.write("base", {})
@@ -391,24 +405,45 @@ esac; done
     def test_a_new_suppression_needs_a_reason(self):
         pragma, reason = "#pragma warning disable CS8602", "// The caller checks the name."
         package = '<PackageReference Include="A" Version="%s" NoWarn="NU1701" />\n'
+        attribute = '[SuppressMessage("Usage", "CA1801:Review unused parameters", Justification = "%s", ' \
+                    'Scope = "member", Target = "~M:App.Faults.Length(System.String)~System.Int32")]'
+        # Cleanup writes a long attribute this way.
+        wrapped = attribute.replace("(", "(\n    ", 1).replace(", ", ",\n    ").replace(")]", "\n)]")
+        described = "The game's own code calls this method (by name)."
         with_reason, without_reason = "with a reason", "without a reason"
         cases = {
             "Pragma.cs": ("", pragma, without_reason),
             "Nullable.cs": ("", "#nullable disable", without_reason),
             "ReSharper.cs": ("", "// ReSharper disable All", without_reason),
             "Generated.cs": ("", "// <auto-generated/>", without_reason),
-            "Attribute.cs": ("", '[SuppressMessage("Usage", "CA1801", Justification = "<Pending>")]', without_reason),
+            "Attribute.cs": ("", attribute % "<Pending>", without_reason),
+            "Empty.cs": ("", attribute % "", without_reason),
+            "Wrapped.cs": ("", f"{wrapped % '<Pending>'}\nint a; // The next line says something else.",
+                           without_reason),
             "Short.cs": ("", f"{pragma} // TODO", without_reason),
             "Documented.cs": ("", f"/// <summary>Reads the length of the name.</summary>\n{pragma}", without_reason),
             "Second.cs": (f"{pragma}\nint a;\n", f"{pragma}\nint a;\n{pragma}\n", without_reason),
             "Project.csproj": ("", "<NoWarn>CS8602</NoWarn>", without_reason),
             "Switch.props": ("", "<Nullable>disable</Nullable>", without_reason),
+            "Annotated.props": ("", "<Nullable>annotations</Nullable>", without_reason),
             "Directory.Build.rsp": ("", "-p:RunAnalyzers=false", without_reason),
+            "MSBuild.rsp": ("", "-warnAsMessage:CS8602", without_reason),
+            "Compiler.rsp": ("", "/nowarn:CS8602", without_reason),
+            "Project.csproj.user": ("", "<NoWarn>CS8602</NoWarn>", without_reason),
+            "Wide.cs": ("", f"{pragma}\n".encode("utf-16"), without_reason),
             "SameLine.cs": ("", f"{pragma} {reason}", with_reason),
             "LineAbove.cs": ("", f"{reason}\n{pragma}", with_reason),
             "Dash.cs": ("", "// ReSharper disable once UnusedMember.Local — called by the game itself.", with_reason),
-            "Justified.cs": ("", '[SuppressMessage("A", "B", Justification = "The game reads this.")]', with_reason),
+            "LinesAbove.cs": ("", f"// The caller has already checked that the name is\n// not null.\n{pragma}",
+                              with_reason),
+            "OldComment.cs": (f"int a;\n{reason}\n//\n// Always.\nint b;",
+                              f"int a;\n{reason}\n//\n// Always.\n{pragma}\nint b;", with_reason),
+            "Justified.cs": ("", attribute % described, with_reason),
+            "WrappedReason.cs": ("", wrapped % described, with_reason),
             "Explained.csproj": ("", "<NoWarn>CS1591</NoWarn> <!-- Nothing outside reads the docs. -->", with_reason),
+            "List.props": ("", "<!--\n  Nothing outside reads the docs.\n-->\n<NoWarn>\n  CS1591\n</NoWarn>",
+                           with_reason),
+            "Cleaned.cs": (attribute % "", wrapped % "", None),
             "Moved.cs": (f"{pragma}\nint a;\n", f"int b;\nint a;\n\t{pragma}\n", None),
             "Update.csproj": (package % "1.0.0", package % "1.0.1", None),
             "Enabled.props": ("", "<Nullable>enable</Nullable>", None),
@@ -421,7 +456,7 @@ esac; done
         found = {path: state for state, path in re.findall(
             r"^new suppression (with(?:out)? a reason): (.+?):\d", log, re.MULTILINE)}
         self.assertEqual(found, {path: state for path, (_, _, state) in cases.items() if state})
-        self.assertIn("**11 new suppressions without a reason**", comment)
+        self.assertIn("**18 new suppressions without a reason**", comment)
 
         code, _, comment = self.check({"A.cs": ""}, {"A.cs": f"{pragma} {reason}\n"})
         self.assertEqual(code, 0)

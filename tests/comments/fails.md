@@ -15,7 +15,7 @@
   - [<code>Faults.cs:21</code>](https://github.com/o/r/blob/abcdef1234567/src/App/Faults.cs#L21) Redundant 'Object.ToString()' call <code>RedundantToStringCall</code>
 - ❌ **2 newly untidy files**
   - [<code>Faults.cs:21</code>](https://github.com/o/r/blob/abcdef1234567/src/App/Faults.cs#L21) Untidy file. Cleanup changes this line first.
-  - [<code>Untidy.cs:7</code>](https://github.com/o/r/blob/abcdef1234567/src/App/Untidy.cs#L7) Untidy file. Cleanup changes this line first.
+  - [<code>Untidy.cs:8</code>](https://github.com/o/r/blob/abcdef1234567/src/App/Untidy.cs#L8) Untidy file. Cleanup changes this line first.
 
   These commands clean up the whole solution, including files that were untidy before this pull request. Commit only the files listed above. The job log lists every file and shows each change.
 
@@ -31,7 +31,7 @@
 - ❌ **1 new suppression without a reason**
   - [<code>Faults.cs:14</code>](https://github.com/o/r/blob/abcdef1234567/src/App/Faults.cs#L14) <code>#<!-- -->pragma warning disable CS8602</code>
 
-  Write the reason in a comment on the same line or on the line above, in three words or more.
+  Write the reason in three words or more, in a comment on the same line or directly above. An attribute can hold it in `Justification`.
 
 
 ### Read these before you merge
@@ -58,7 +58,7 @@
   - [<code>Faults.cs:12</code>](https://github.com/o/r/blob/abcdef1234567/src/App/Faults.cs#L12) Method 'lowerCase' is never used <code>UnusedMember.Global</code>
   - [<code>Faults.cs:19</code>](https://github.com/o/r/blob/abcdef1234567/src/App/Faults.cs#L19) Method 'Name' is never used <code>UnusedMember.Global</code>
   - [<code>Untidy.cs:3</code>](https://github.com/o/r/blob/abcdef1234567/src/App/Untidy.cs#L3) Class 'Untidy' is never used <code>UnusedType.Global</code>
-  - [<code>Untidy.cs:11</code>](https://github.com/o/r/blob/abcdef1234567/src/App/Untidy.cs#L11) Method 'First' is never used <code>UnusedMember.Global</code>
+  - [<code>Untidy.cs:14</code>](https://github.com/o/r/blob/abcdef1234567/src/App/Untidy.cs#L14) Method 'First' is never used <code>UnusedMember.Global</code>
 
 </details>
 

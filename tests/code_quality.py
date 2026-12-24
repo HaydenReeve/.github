@@ -42,7 +42,7 @@ class PullRequest:
             self.git("rm", "-rq", "--ignore-unmatch", ".")
             for path, source in files.items():
                 (self.repository / path).parent.mkdir(parents=True, exist_ok=True)
-                (self.repository / path).write_bytes(source.encode())
+                (self.repository / path).write_bytes(source if isinstance(source, bytes) else source.encode())
             self.git("add", "--all")
             self.git("commit", "-qm", "A commit", "--allow-empty")
             commits.append(self.git("rev-parse", "HEAD"))
@@ -148,13 +148,17 @@ public static class Faults
     }
 }
 """
-# Only cleanup finds this fault. It writes the type in place of `var`.
+# Only cleanup finds these faults. The shared profile formats code that `#if` leaves out, which the tool's own profile
+# doesn't, and the shared rules write the type in place of `var`.
 UNTIDY = """namespace App;
 
 public static class Untidy
 {
     private static int Second(int number)
     {
+#if NEVER
+        return  number;
+#endif
         var next = number + 1;
         return next * next;
     }

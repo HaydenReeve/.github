@@ -5,7 +5,7 @@
 ### Results
 
 > [!CAUTION]
-> **Blocks merging.** Nothing shows which findings are new. Run the job again, because a failed download can cause this. If it fails again, open the [workflow run](https://github.com/o/r/actions/runs/1) and read the output of the Check step from the top. The first error there says why.
+> **Blocks merging.** The base branch's build didn't finish, so the check can't tell which findings are new. Run the job again, because a failed download can cause this. If it fails again, open the [workflow run](https://github.com/o/r/actions/runs/1) and read the output of the Check step from the top. The first error there says why.
 
 
 ### Details

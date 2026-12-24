@@ -126,8 +126,9 @@ class Context:
 DIAGNOSTIC = re.compile(
     r"^\s*(?:(?P<origin>.+?)(?:\((?P<region>\d[\d,-]*)\))?\s*:\s+)?(?:[\w ]+ )?(?P<level>warning|error)"
     r"(?: (?P<rule>[\w.-]+))?\s*: (?P<message>.*?)(?: \[[^\[\]]+\])?$")
-# What NuGet writes without a code when a download fails.
-DOWNLOAD = re.compile(r"\s*(?:Failed to (?:download package|retrieve information)|Unable to load the service index)")
+# The code of an error that a mistake in the repository causes. `setup` marks the errors that `inspect.sh` writes. Any
+# other error, such as a failed download, a full disk, or a crash, says nothing about the code.
+MISTAKE = re.compile(r"setup$|CS(?!0016$|2012$)\d|NETSDK|NU1(?!301$)|MSB(?:40(?!18$)|50)")
 # A dotted number, such as the package version `13.0.0-beta.2`. It skips one in a name, such as `net8.0` or `A.14.0`.
 VERSION = re.compile(r"(?<![\w.])v?\d+(?:\.\d+)+(?:[-+][\w-]+(?:[.+][\w-]+)*)?")
 SARIF_LEVELS = {"error": "error", "warning": "warning", "note": "suggestion"}
@@ -150,10 +151,7 @@ def flagged_text(path: Path, line: int, column: int, end_line: int, end_column: 
 
 
 def parse_build(log: str, root: Path) -> list[Finding]:
-    """Reads the warnings and errors, once each, because a build repeats a warning for each target framework.
-
-    A failed download says nothing about the code, so it raises an error in place of a finding.
-    """
+    """Reads the warnings and errors, once each, because a build repeats a warning for each target framework."""
     findings: dict[tuple[str | None, ...], Finding] = {}
     for line in filter(str.strip, log.splitlines()):
         match = DIAGNOSTIC.match(line)
@@ -169,12 +167,7 @@ def parse_build(log: str, root: Path) -> list[Finding]:
                 COMPILER, path, region[0], match["rule"] or "", message, match["level"], flagged or message)
         elif not findings:
             raise ValueError(f"The build log opens with a line that is neither a warning nor an error: {line}")
-    found = list(findings.values())
-    failed = [finding for finding in found
-              if finding.rule == "NU1301" or not finding.rule and DOWNLOAD.match(finding.message)]
-    if failed and build_errors(found):
-        raise ValueError(f"A package download failed. {failed[0].message}")
-    return found
+    return list(findings.values())
 
 
 def parse_inspection(sarif: str, root: Path) -> list[Finding]:
@@ -215,57 +208,86 @@ SUPPRESSIONS = {
         r"#\s*pragma\s+warning\s+disable|#\s*nullable\s+disable|(?://|/\*)\s*ReSharper\s+disable|//\s*@formatter:off|"
         r"<auto-?generated|\b(?:SuppressMessage|GeneratedCode)(?:Attribute)?\s*\(", re.IGNORECASE),
     ".csproj": re.compile(
-        r"NoWarn\b|WarningsAsMessages\b|\bWarningLevel\b|\bCodeAnalysisRuleSet\b|\bNuGetAuditSuppress\b|\b(?:Nullable|"
-        r"NuGetAudit|RunAnalyzers\w*|EnableNETAnalyzers|EnforceCodeStyleInBuild)(?:=|\b[^>]*>)\s*(?:disable|false)",
-        re.IGNORECASE)}
-SUPPRESSIONS |= dict.fromkeys((".props", ".targets", ".rsp"), SUPPRESSIONS[".csproj"])
-# A reason on the suppression's own line, as a second comment, after a dash, or as an attribute's justification.
-REASON = re.compile(r"(?://|<!--|\s[-–—]+\s|Justification\s*=\s*\")(.*)")
-# A line that is a comment, or the last line of one. A documentation comment describes the code, and gives no reason.
-COMMENT = re.compile(r"\s*(?://(?!/)|<!--|/\*|#\s).*|.*(?:-->|\*/)\s*")
+        r"(?<!</)\b(?:\w*NoWarn|\w*WarningsAsMessages|WarnAsMessage|WarningLevel|CodeAnalysisRuleSet|"
+        r"NuGetAuditSuppress)\b|\b(?:Nullable|NuGetAudit|RunAnalyzers\w*|EnableNETAnalyzers|EnforceCodeStyleInBuild)"
+        r"(?:=|\b[^>]*>)\s*(?:disable|false|annotations)", re.IGNORECASE)}
+SUPPRESSIONS |= dict.fromkeys((".props", ".targets", ".rsp", ".user"), SUPPRESSIONS[".csproj"])
+# A reason on the suppression's own line, as a second comment or after a dash.
+REASON = re.compile(r"(?://|<!--|\s[-–—]+\s)(.*)")
+# The arguments of an attribute. Text in quotes can contain a bracket too.
+ARGUMENTS = re.compile(r'(?:"(?:\\.|[^"\\])*"|\([^()"]*\)|[^"()])*')
+JUSTIFICATION = re.compile(r'\bJustification\s*=\s*"((?:\\.|[^"\\])*)"')
+# A line that is a comment. A documentation comment describes the code, and gives no reason.
+COMMENT = re.compile(r"//(?!/)|#\s")
+# How many lines a reason or an attribute can cover.
+REACH = 20
 
 
-def words(value: str) -> str:
+def words(*lines: str) -> str:
     """Gives a comment's own words, or nothing when it has fewer than three."""
-    value = re.sub(r"^[\s/*#<!-]+|[\s/*>\")\]-]+$", "", value)
+    value = " ".join(filter(None, (re.sub(r"^[\s/*#<!-]+|[\s/*>-]+$", "", line) for line in lines)))
     return value if len(re.findall(r"[^\W\d_]{2,}", value)) > 2 else ""
 
 
+def comment_above(lines: list[str], pattern: re.Pattern[str]) -> str:
+    """Reads the comment that ends on the last of these lines."""
+    comment, block = [], False
+    for line in reversed(lines):
+        block = block or line.endswith(("-->", "*/"))
+        if not (block or COMMENT.match(line)) or pattern.search(line):
+            break
+        comment.insert(0, line)
+        block = block and not re.search(r"<!--|/\*", line)
+    return words(*comment)
+
+
+def silenced(hunk: str, mark: str, path: str, pattern: re.Pattern[str]) -> list[Suppression]:
+    """Finds each suppression in the lines of a hunk that have this mark, `+` or `-`."""
+    header, *lines = hunk.split("\n")
+    start = int(re.match(r"@@ -\S+ \+(\d+)", header)[1])
+    lines = [line for line in lines if line[:1] in (" ", mark)]
+    codes = [line[1:].strip() for line in lines]
+    found = []
+    for index, code in enumerate(codes):
+        match = pattern.search(code)
+        if not match or lines[index][0] != mark:
+            continue
+        rest, reason = code[match.end():], ""
+        if match[0].endswith("("):
+            # Cleanup gives each argument of a long attribute its own line.
+            whole = "\n".join(codes[index:index + REACH])
+            end = ARGUMENTS.match(whole, match.end()).end()
+            justification = JUSTIFICATION.search(whole, match.end(), end)
+            reason = words(justification[1]) if justification else ""
+            rest = whole[end:].split("\n")[0]
+            code = " ".join((whole[:end] + rest).split())
+        own = REASON.search(rest)
+        reason = reason or own and words(own[1]) or comment_above(codes[max(0, index - REACH):index], pattern)
+        found.append(Suppression(path, start + index, code, reason))
+    return found
+
+
 def parse_suppressions(diff: str) -> list[Suppression]:
-    """Finds each suppression in the added lines of a `git diff`. One that the same file also loses only moved."""
-    added, removed = [], Counter()
-    part, path, pattern, number, above = 0, "", None, None, ""
-    for line in diff.split("\n"):
-        mark, code = line[:1], line[1:].strip()
-        # A changed line can look like a header, but no header sits inside a hunk.
-        if line.startswith("diff --git "):
-            part, number = part + 1, None
-        elif number is None and line.startswith(("--- ", "+++ ")):
-            name = line[4:].rstrip("\t\r")
-            if name != "/dev/null":
-                path, pattern = name[2:], SUPPRESSIONS.get(Path(name).suffix.lower())
-        elif hunk := re.match(r"@@ -\S+ \+(\d+)", line):
-            number, above = int(hunk[1]), ""
-        elif mark in ("-", "+", " "):
-            match = pattern and pattern.search(code)
-            # A package update changes a version beside a suppression, and the suppression stays the same one.
-            key = part, VERSION.sub("", code)
-            if match and mark == "-":
-                removed[key] += 1
-            elif match and mark == "+":
-                own = REASON.search(code, match.end())
-                own = own and words(own[1])
-                before = words(above) if COMMENT.fullmatch(above) and not pattern.search(above) else ""
-                added.append((key, Suppression(path, number, code, own or before)))
-            if mark != "-":
-                number, above = number + 1, code
-    kept = []
-    for key, suppression in added:
-        if removed[key]:
-            removed[key] -= 1
-        else:
-            kept.append(suppression)
-    return kept
+    """Finds each suppression that a `git diff` adds. One that the same file also loses only moved."""
+    def key(suppression: Suppression) -> str:
+        # A package update changes a version beside a suppression, and cleanup can wrap one.
+        return re.sub(r"\s", "", VERSION.sub("", suppression.code))
+
+    new = []
+    for part in re.split(r"^(?=diff --git )", diff, flags=re.MULTILINE):
+        # Every line of a hunk opens with a mark, so none looks like a header.
+        header, *hunks = re.split(r"^(?=@@ )", part, flags=re.MULTILINE)
+        name = re.search(r"^\+\+\+ b/(.*?)\t?$", header, re.MULTILINE)
+        pattern = name and SUPPRESSIONS.get(Path(name[1]).suffix.lower())
+        if not pattern:
+            continue
+        removed = Counter(key(found) for hunk in hunks for found in silenced(hunk, "-", name[1], pattern))
+        for found in (found for hunk in hunks for found in silenced(hunk, "+", name[1], pattern)):
+            if removed[key(found)]:
+                removed[key(found)] -= 1
+            else:
+                new.append(found)
+    return new
 
 
 # ---- Pairing and the gate -------------------------------------------------------------------------------------------
@@ -373,6 +395,11 @@ def build_errors(findings: list[Finding]) -> list[Finding]:
     return [finding for finding in findings if finding.tool == COMPILER and finding.level == "error"]
 
 
+def mistake(error: Finding) -> bool:
+    """Tells whether a build error describes the code. With any other error, the base branch has no result."""
+    return error.path.lower().endswith(".cs") or bool(MISTAKE.match(error.rule))
+
+
 def results(verdict: Verdict, new: list[Finding], context: Context) -> list[str]:
     """Lists the errors and warnings, under a heading for each tool."""
     if verdict.broken:
@@ -413,7 +440,8 @@ def unchecked(change: Change, context: Context) -> list[str]:
     if change.unexplained:
         lines += [f"- ❌ **{plural(len(change.unexplained), 'new suppression')} without a reason**",
                   *suppression_lines(change.unexplained, context), "",
-                  "  Write the reason in a comment on the same line or on the line above, in three words or more.", ""]
+                  "  Write the reason in three words or more, in a comment on the same line or directly above. An "
+                  "attribute can hold it in `Justification`.", ""]
     return lines
 
 
@@ -470,8 +498,11 @@ def markdown(verdict: Verdict, context: Context) -> str:
         if verdict.broken:
             reasons = ["The base branch doesn't build either. Fix every error below to merge." if verdict.base_broken
                        else "Fix every error below to merge. The other tools need a build, so they did not run."]
+            if not all(map(mistake, build_errors(verdict.new))):
+                reasons += ["Run the job again first, because a failed download or a crash can cause these errors."]
         elif verdict.unfinished:
-            reasons = ["Nothing shows which findings are new." if verdict.base_missing else
+            reasons = ["The base branch's build didn't finish, so the check can't tell which findings are new."
+                       if verdict.base_missing else
                        "The badges above name each tool that did not finish.",
                        "Run the job again, because a failed download can cause this. If it fails again, open the "
                        f"[workflow run]({context.run}) and read the output of the Check step from the top. The first "
@@ -529,7 +560,11 @@ def read_side(folder: Path) -> Side:
     for tool, (name, parse) in RESULTS.items():
         try:
             # Reading bytes keeps a lone carriage return, which would otherwise split a line of the diff in two.
-            findings += parse((folder / name).read_bytes().decode("utf-8-sig", "replace"), root)
+            found = parse((folder / name).read_bytes().decode("utf-8-sig", "replace"), root)
+            failure = next((error for error in build_errors(found) if not mistake(error)), None)
+            if failure and folder.name == "base":
+                raise ValueError(f"The build didn't finish. {failure.message} {failure.rule}".rstrip())
+            findings += found
         except (OSError, ValueError, LookupError, TypeError) as error:
             print(f"The {tool} step needs a build, so it did not run on {side}." if build_errors(findings) else
                   f"::error::No {tool} result for {side}: {type(error).__name__}: {error}")
@@ -546,7 +581,9 @@ def report(out: Path) -> int:
 
     # Git writes a status, an old path, and a new path for each file.
     renames = read("renames").split("\0")
-    change = Change(dict(zip(renames[1::3], renames[2::3])), parse_suppressions(read("changes.diff")),
+    change = Change(dict(zip(renames[1::3], renames[2::3])),
+                    # A UTF-16 file has a null in each character that the patterns look for.
+                    parse_suppressions(read("changes.diff").replace("\0", "")),
                     read("head/outside").splitlines(), read("checks").split("\0")[:-1])
     verdict = compare(read_side(out / "base"), read_side(out / "head"), change)
     sha = env["GITHUB_SHA"]
