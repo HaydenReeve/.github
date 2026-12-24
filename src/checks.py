@@ -173,7 +173,8 @@ def parse_build(log: str, root: Path) -> list[Finding]:
                 COMPILER, path, region[0], match["rule"] or "", message, match["level"], flagged or message)
         elif not findings:
             raise ValueError(f"The build log opens with a line that is neither a warning nor an error: {line}")
-    return list(findings.values())
+    # The analysers run side by side. A build writes its findings in another order each time.
+    return sorted(findings.values(), key=lambda finding: (finding.path, finding.line, finding.rule))
 
 
 def parse_inspection(sarif: str, root: Path) -> list[Finding]:

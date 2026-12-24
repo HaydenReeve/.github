@@ -298,8 +298,8 @@ class GateTests(ReportTests):
         self.assertEqual(self.report(), 1)
         found = re.findall(r"^  - \[?<code>(.*?)</code>(?:]\(.*?\))? (.*)", self.pull.comment, re.MULTILINE)
         self.assertEqual(found, [
-            ("A.csproj", "Newer found. <code>NU1603</code>"), ("CSC", "No file a.txt <code>CS8784</code>"),
-            ("A.targets:9", r"Use \[Flag\] here."), ("A.cs:1", r"Unexpected character '\\' <code>CS1056</code>"),
+            ("A.cs:1", r"Unexpected character '\\' <code>CS1056</code>"), ("A.csproj", "Newer found. <code>NU1603</code>"),
+            ("A.targets:9", r"Use \[Flag\] here."), ("CSC", "No file a.txt <code>CS8784</code>"),
             ("B C.cs:4", "Untidy file. Cleanup changes this line first.")])
 
 
