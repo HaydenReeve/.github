@@ -1,0 +1,409 @@
+"""Compares a check's findings on the base commit with those on the pull request, applies the gate, and writes the
+comment. It reads the tools' results from `code-quality/` in the runner's temporary folder.
+"""
+
+import json
+import os
+import re
+import secrets
+import sys
+from collections import Counter, defaultdict
+from collections.abc import Callable
+from dataclasses import dataclass, field
+from functools import cache
+from pathlib import Path
+from urllib.parse import quote, unquote
+
+TOOLS = COMPILER, INSPECTION, CLEANUP = "compiler", "inspection", "cleanup"
+# An error or a warning that the pull request introduces blocks it. A suggestion never does.
+BLOCKING = ("error", "warning")
+LEVELS = (*BLOCKING, "suggestion")
+
+RED, GREEN, GREY = "cf222e", "1a7f37", "6e7781"
+# These keep the comment short and within GitHub's 65,536-character limit. The job log lists every finding.
+LIST_LIMIT = 10
+MESSAGE_LIMIT = 500
+# An empty comment stops a mention or an issue number, and a span stops maths.
+ESCAPES = {char: f"\\{char}" for char in "\\`*_[]~|"} | {
+    "&": "&amp;", "<": "&lt;", ">": "&gt;", "@": "@<!-- -->", "#": "#<!-- -->", "$": "<span>$</span>"}
+
+
+@dataclass(frozen=True)
+class Finding:
+    tool: str
+    path: str
+    line: int
+    rule: str
+    message: str
+    level: str
+    # The source text the tool points at, or the message of a finding that points at none.
+    flagged: str
+    # What cleanup changes in an untidy file. The job log shows it.
+    diff: str = ""
+
+
+@dataclass(frozen=True)
+class Side:
+    """The findings on one commit, and the tools that did not finish there."""
+
+    findings: list[Finding]
+    unfinished: set[str] = field(default_factory=set)
+
+    @property
+    def broken(self) -> bool:
+        return bool(build_errors(self.findings))
+
+
+@dataclass(frozen=True)
+class Verdict:
+    new: list[Finding]
+    old: list[Finding]
+    fixed: list[Finding]
+    unfinished: list[str]
+    broken: bool
+    # The base branch doesn't build, or its build gave no result.
+    base_broken: bool
+    base_missing: bool
+
+    @property
+    def passes(self) -> bool:
+        # Without a build of the base branch, nothing says which findings are new. None of them block then.
+        return not (self.broken or self.unfinished or (blocking(self.new) and not self.base_broken))
+
+    @property
+    def known(self) -> list[Finding]:
+        """The new findings, without those from a tool in `unfinished`. Nothing says which of its findings are new."""
+        return [finding for finding in self.new if finding.tool not in self.unfinished]
+
+
+@dataclass(frozen=True)
+class Context:
+    # What the check read, such as the solution file.
+    target: str
+    # The files at the checked commit, such as `https://github.com/owner/repo/blob/<sha>`.
+    blob: str
+    # The page of the workflow run.
+    run: str
+    sha: str
+
+
+# ---- Parsing --------------------------------------------------------------------------------------------------------
+
+
+# One MSBuild line, such as `/repo/src/A.cs(4,2,4,9): warning CS8602: Text. [/repo/src/A.csproj]`.
+DIAGNOSTIC = re.compile(
+    r"^\s*(?:(?P<origin>.+?)(?:\((?P<region>\d[\d,-]*)\))?\s*:\s+)?(?:[\w ]+ )?(?P<level>warning|error)"
+    r"(?: (?P<rule>[\w.-]+))?\s*: (?P<message>.*?)(?: \[[^\[\]]+\])?$")
+# A dotted number, such as the package version `13.0.0-beta.2`. It skips one in a name, such as `net8.0` or `A.14.0`.
+VERSION = re.compile(r"(?<![\w.])v?\d+(?:\.\d+)+(?:[-+][\w-]+(?:[.+][\w-]+)*)?")
+SARIF_LEVELS = {"error": "error", "warning": "warning", "note": "suggestion"}
+# In one file's part of a `git diff`: its path, the first line shown, and the unchanged lines above the first change.
+# Git ends a path that holds a space with a tab.
+FIRST_CHANGE = re.compile(r"^\+\+\+ (?:b/)?(.*?)\t?\n@@ -(\d+).*\n((?: .*\n)*)", re.MULTILINE)
+
+
+@cache
+def source(path: Path) -> list[str]:
+    return path.read_text(encoding="utf-8-sig", errors="replace").split("\n") if path.is_file() else []
+
+
+def flagged_text(path: Path, line: int, column: int, end_line: int, end_column: int) -> str:
+    """Reads the first line of the text a tool points at. A long finding then stays old when a later line changes."""
+    # The tools count columns in UTF-16 units of two bytes each.
+    units = "".join(source(path)[line - 1:line]).encode("utf-16-le")
+    units = units[2 * (column - 1):2 * (end_column - 1) if end_line == line else None]
+    return " ".join(units.decode("utf-16-le", "replace").split())
+
+
+def parse_build(log: str, root: Path) -> list[Finding]:
+    """Reads the warnings and errors, once each, because a build repeats a warning for each target framework."""
+    findings: dict[tuple[str | None, ...], Finding] = {}
+    for line in filter(str.strip, log.splitlines()):
+        match = DIAGNOSTIC.match(line)
+        if match:
+            # The folder of the side would otherwise make the same finding differ between the two sides.
+            path = (match["origin"] or "").replace("\\", "/").replace(f"{root.as_posix()}/", "")
+            message = match["message"].replace(f"{root}{os.sep}", "")
+            region = [int(number) for number in re.findall(r"\d+", match["region"] or "0")]
+            # A package update changes the version in a message, and the finding stays the same one.
+            flagged = flagged_text(root / path, *region) if len(region) == 4 else VERSION.sub("", message)
+            # The whole region tells two warnings on one line apart.
+            findings[path, match["region"], match["rule"], message] = Finding(
+                COMPILER, path, region[0], match["rule"] or "", message, match["level"], flagged or message)
+        elif not findings:
+            raise ValueError(f"The build log opens with a line that is neither a warning nor an error: {line}")
+    return list(findings.values())
+
+
+def parse_inspection(sarif: str, root: Path) -> list[Finding]:
+    runs = json.loads(sarif)["runs"]
+    if not runs or not all(call["executionSuccessful"] for run in runs for call in run.get("invocations", [])):
+        raise ValueError("The inspection report doesn't contain a successful run.")
+    findings = []
+    for result in (result for run in runs for result in run["results"]):
+        # A finding about the whole solution has no place.
+        place = (result.get("locations") or [{}])[0].get("physicalLocation", {})
+        path = unquote(place.get("artifactLocation", {}).get("uri", ""))
+        region = [place.get("region", {}).get(key, 0) for key in ("startLine", "startColumn", "endLine", "endColumn")]
+        message = result["message"]["text"]
+        flagged = flagged_text(root / path, *region) if all(region) else ""
+        findings.append(Finding(INSPECTION, path, region[0], result["ruleId"], message, SARIF_LEVELS[result["level"]],
+                                flagged or message))
+    return sorted(findings, key=lambda finding: (finding.path, finding.line))
+
+
+def parse_cleanup(diff: str, _root: Path) -> list[Finding]:
+    """Gives each file that cleanup changes one finding. It flags no text, so an untidy file pairs with itself."""
+    parts = re.split(r"^(?=diff --git )", diff, flags=re.MULTILINE)
+    return [Finding(CLEANUP, change[1], int(change[2]) + change[3].count("\n"), "",
+                    "Untidy file. Cleanup changes this line first.", "warning", "", part)
+            for part in parts if (change := FIRST_CHANGE.search(part))]
+
+
+def without_repeats(findings: list[Finding]) -> list[Finding]:
+    """Drops each inspection finding that repeats a compiler warning, such as `CSharpWarnings::CS1030`."""
+    known = {(finding.path, finding.line, finding.rule) for finding in findings if finding.tool == COMPILER}
+    return [finding for finding in findings if finding.tool != INSPECTION or
+            (finding.path, finding.line, finding.rule.removeprefix("CSharpWarnings::")) not in known]
+
+
+# ---- Pairing and the gate -------------------------------------------------------------------------------------------
+
+
+def blocking(findings: list[Finding]) -> list[Finding]:
+    return [finding for finding in findings if finding.level in BLOCKING]
+
+
+def outside(path: str) -> bool:
+    """Tells whether a path is absolute, and so not in the repository, such as a file in a NuGet package."""
+    return path.startswith("/") or ":" in path
+
+
+def compare(base: Side, head: Side, moved: dict[str, str]) -> Verdict:
+    """Pairs each finding with one on the base that has the same tool, level, file, rule, and flagged text."""
+    # The other tools need a build, so a base that doesn't build has nothing to pair with.
+    base_missing = COMPILER in base.unfinished
+    base_broken = base.broken or base_missing
+
+    def key(finding: Finding, path: str) -> tuple[str, ...]:
+        # The folder of a package holds its version, which an update changes.
+        path = VERSION.sub("", path) if outside(path) else path
+        return finding.tool, finding.level, path, finding.rule or VERSION.sub("", finding.message), finding.flagged
+
+    unpaired = defaultdict(list)
+    for finding in () if base_broken else base.findings:
+        unpaired[key(finding, moved.get(finding.path, finding.path))].append(finding)
+    # A finding with the same message pairs first. Otherwise a second version of it could pass as the old one.
+    paired = set()
+    for exact in (True, False):
+        for index, finding in enumerate(head.findings):
+            pairs = [] if index in paired else unpaired[key(finding, finding.path)]
+            match = next((pair for pair in pairs if not exact or pair.message == finding.message), None)
+            if match:
+                pairs.remove(match)
+                paired.add(index)
+    old = [finding for index, finding in enumerate(head.findings) if index in paired]
+    new = [finding for index, finding in enumerate(head.findings) if index not in paired]
+    fixed = [finding for findings in unpaired.values() for finding in findings
+             if not head.broken and finding.tool not in head.unfinished]
+    missing = head.unfinished if base_broken else head.unfinished | base.unfinished
+    return Verdict(new, old, fixed, [tool for tool in TOOLS if tool in missing], head.broken, base_broken,
+                   base_missing)
+
+
+# ---- The comment ----------------------------------------------------------------------------------------------------
+
+
+def plural(number: int, noun: str) -> str:
+    return f"{number:,} {noun}{'' if number == 1 else 's'}"
+
+
+def text(value: str) -> str:
+    """Escapes tool text for Markdown, and cuts what is too long once escaped."""
+    escaped = ""
+    for char in " ".join(value.split()):
+        if len(escaped) > MESSAGE_LIMIT:
+            return escaped + "…"
+        escaped += ESCAPES.get(char, char)
+    return escaped
+
+
+def badge(label: str, message: str, colour: str, link: str) -> str:
+    image = f"https://img.shields.io/badge/{label}-{quote(message)}-{colour}?labelColor=30363d&style=flat"
+    return f"[![{label}: {message}]({image})]({link})"
+
+
+def link(path: str, line: int, context: Context) -> str:
+    name = f"<code>{text(path.rsplit('/', 1)[-1])}{f':{line}' if line else ''}</code>"
+    if not path or outside(path):
+        return name if path else ""
+    return f"[{name}]({context.blob}/{quote(path)}{f'#L{line}' if line else ''})"
+
+
+def badges(verdict: Verdict, context: Context) -> str:
+    """Shows each level's total and net change, and each tool that did not finish."""
+    if verdict.broken:
+        return badge("build", "failed", RED, context.run)
+    # A side with a missing result gives no fair count to compare with.
+    comparable = not (verdict.unfinished or verdict.base_broken)
+    strip = []
+    # The other tools need a build, so there is nothing to count without a compiler result.
+    for level in LEVELS if COMPILER not in verdict.unfinished else ():
+        new, old, fixed = (sum(finding.level == level for finding in findings)
+                           for findings in (verdict.new, verdict.old, verdict.fixed))
+        net = f" {'+' if new > fixed else '−'}{abs(new - fixed):,}" if comparable and new != fixed else ""
+        blocks = not verdict.base_broken and any(finding.level == level for finding in blocking(verdict.known))
+        colour = RED if blocks else GREEN if fixed > new else GREY
+        strip.append(badge(f"{level}s", f"{new + old:,}{net}", colour, context.run))
+    return " ".join(strip + [badge(tool, "did not finish", RED, context.run) for tool in verdict.unfinished])
+
+
+def finding_lines(findings: list[Finding], context: Context) -> list[str]:
+    lines = ["  - " + " ".join(filter(None, (
+        link(finding.path, finding.line, context), text(finding.message),
+        f"<code>{text(finding.rule)}</code>" if finding.rule else ""))) for finding in findings]
+    rest = len(lines) - LIST_LIMIT
+    return lines[:LIST_LIMIT] + ([f"  - {rest:,} more in the job log"] if rest > 0 else [])
+
+
+def build_errors(findings: list[Finding]) -> list[Finding]:
+    return [finding for finding in findings if finding.tool == COMPILER and finding.level == "error"]
+
+
+def results(verdict: Verdict, new: list[Finding], context: Context) -> list[str]:
+    """Lists the errors and warnings, under a heading for each tool."""
+    if verdict.broken:
+        errors = build_errors(verdict.new)
+        return [f"- ❌ **{plural(len(errors), 'build error')}**", *finding_lines(errors, context)]
+    lines, mark, new_, newly = [], *(("⚠️", "", "") if verdict.base_broken else ("❌", "new ", "newly "))
+    for tool in TOOLS:
+        found = [finding for finding in new if finding.tool == tool]
+        counts = Counter(finding.level for finding in found)
+        if found:
+            title = " and ".join(plural(counts[level], f"{newly}untidy file" if tool == CLEANUP else
+                                        f"{new_}{tool} {level}") for level in BLOCKING if counts[level])
+            lines += [f"- {mark} **{title}**", *finding_lines(found, context)]
+        if found and tool == CLEANUP:
+            lines += ["", "  These commands clean up the whole solution, including files that were untidy before this "
+                      "pull request. Commit only the files listed above. The job log lists every file and shows each "
+                      "change.", "", "  ```sh", "  dotnet tool restore",
+                      f'  dotnet jb cleanupcode {context.target} --profile="Custom: Full Cleanup" '
+                      '--disable-settings-layers="GlobalAll;GlobalPerProduct"', "  ```"]
+    return lines
+
+
+def fold(summary: str, lines: list[str]) -> list[str]:
+    return [f"<details><summary>{summary}</summary>", "", *lines, "", "</details>", ""]
+
+
+def markdown(verdict: Verdict, context: Context) -> str:
+    new, old, fixed = (blocking(findings) for findings in (verdict.known, verdict.old, verdict.fixed))
+    clears = f"This pull request clears {plural(len(fixed), 'finding')}."
+    problem = "The base branch's build gave no result" if verdict.base_missing else "The base branch doesn't build"
+    uncompared = (f"{problem}, so the check couldn't compare these findings with it. They don't block merging."
+                  + (" If the base branch does build, run the job again." if verdict.base_missing else ""))
+    if verdict.passes and new:
+        title = f"✅ Code quality passes: {plural(len(new), 'finding')} not compared"
+        summary = ["### Results", "", "> [!NOTE]", f"> {uncompared}", "", *results(verdict, new, context), ""]
+    elif verdict.passes:
+        title = "✅ Code quality passes: " + (f"{len(fixed):,} fixed" if fixed else
+                                             "nothing new to fix" if old else "nothing to fix")
+        summary = [f"{clears} Nice work." if fixed else "This pull request doesn't add an error or a warning.", ""]
+    else:
+        title = "❌ Code quality fails: " + ("the build is broken" if verdict.broken else "a tool did not finish"
+                                            if verdict.unfinished else f"{len(new):,} to fix")
+        reason = (f"{problem}{'' if verdict.base_missing else ' either'}. Fix every error below to merge."
+                  if verdict.broken and verdict.base_broken else
+                  "Fix every error below to merge. The other tools need a build, so they did not run."
+                  if verdict.broken else
+                  "The badges above name each tool that did not finish. Open the "
+                  f"[workflow run]({context.run}) and read the output of the Check step from the top. The first error "
+                  "there says why."
+                  + (f" {uncompared if verdict.base_broken else 'Fix every item marked ❌ too.'}" if new else "")
+                  if verdict.unfinished else
+                  f"This pull request adds {plural(len(new), 'finding')} and clears {len(fixed):,}. A cleared finding "
+                  "doesn't make up for a new one. Fix every item marked ❌ to merge." if fixed else
+                  "Fix every item marked ❌ to merge.")
+        summary = ["### Results", "", "> [!CAUTION]", f"> **Blocks merging.** {reason}", "",
+                   *results(verdict, new, context), ""]
+    suggestions = [finding for finding in verdict.known if finding.level not in BLOCKING]
+    lines = [f"## {title}", "", badges(verdict, context), "", *summary, "### Details", ""]
+    if old:
+        lines += fold(f"{plural(len(old), 'finding')} from before this pull request", finding_lines(old, context))
+    if suggestions:
+        title = (f"{plural(len(suggestions), 'suggestion')}, including any from before this pull request"
+                 if verdict.base_broken else plural(len(suggestions), "new suggestion"))
+        lines += fold(title, finding_lines(suggestions, context))
+    lines += fold("What this check enforces", [
+        "- A new error or warning from the compiler or from inspection fails the check. So does a tidy file that "
+        "becomes untidy, a failed build, or a tool that doesn't finish.",
+        "- A file is untidy when `jb cleanupcode` would change it. Each untidy file counts as one warning, so another "
+        "formatting problem in it passes.",
+        "- The check runs the same rules on the base branch and on the pull request. A finding that is on both never "
+        "blocks, even when its line moves. If you edit the code that a compiler or inspection finding points at, the "
+        "finding counts as new.",
+        "- Each badge shows the total for the whole solution, then any change from the base branch. Suggestions never "
+        "block.",
+        "- Inspection runs `jb inspectcode`. The rules are in "
+        "[`HaydenReeve/.github`](https://github.com/HaydenReeve/.github)."])
+    lines += [f"<sub>Checked {context.target} at {context.sha[:9]} · [Workflow run]({context.run})</sub>", ""]
+    return "\n".join(lines)
+
+
+# ---- The command ----------------------------------------------------------------------------------------------------
+
+
+# The file each tool leaves, and the function that reads it.
+RESULTS: dict[str, tuple[str, Callable[[str, Path], list[Finding]]]] = {
+    COMPILER: ("build.log", parse_build),
+    INSPECTION: ("inspection.sarif", parse_inspection),
+    CLEANUP: ("cleanup.diff", parse_cleanup),
+}
+
+
+def read_side(folder: Path) -> Side:
+    """Reads each tool's result. A result that is missing or unreadable means that the tool did not finish."""
+    findings, unfinished, root = [], set(), (folder / "tree").resolve()
+    side = "the base branch" if folder.name == "base" else "the pull request"
+    for tool, (name, parse) in RESULTS.items():
+        try:
+            # Reading bytes keeps a lone carriage return, which would otherwise split a line of the diff in two.
+            findings += parse((folder / name).read_bytes().decode("utf-8-sig", "replace"), root)
+        except (OSError, ValueError, LookupError, TypeError) as error:
+            print(f"The {tool} step needs a build, so it did not run on {side}." if build_errors(findings) else
+                  f"::error::No {tool} result for {side}: {type(error).__name__}: {error}")
+            unfinished.add(tool)
+    return Side(without_repeats(findings), unfinished)
+
+
+def report(out: Path) -> int:
+    env, renames = os.environ, out / "renames"
+    # Git writes a status, an old path, and a new path for each file.
+    parts = renames.read_text(encoding="utf-8").split("\0") if renames.exists() else []
+    moved = dict(zip(parts[1::3], parts[2::3]))
+    verdict = compare(read_side(out / "base"), read_side(out / "head"), moved)
+    repository, sha = f"{env['GITHUB_SERVER_URL']}/{env['GITHUB_REPOSITORY']}", env["GITHUB_SHA"]
+    body = markdown(verdict, Context(env["SOLUTION"], f"{repository}/blob/{sha}",
+                                     f"{repository}/actions/runs/{env['GITHUB_RUN_ID']}", sha))
+    out.mkdir(exist_ok=True)
+    (out / "comment.md").write_text(body, encoding="utf-8")
+    with open(env["GITHUB_STEP_SUMMARY"], "a", encoding="utf-8") as summary:
+        summary.write(body)
+
+    # Tool text can hold a workflow command. The runner ignores every command until it reads this random token again.
+    token = secrets.token_hex()
+    print(f"::stop-commands::{token}")
+    for state, findings in (("new", verdict.new), ("old", verdict.old), ("fixed", verdict.fixed)):
+        for finding in findings:
+            uncompared = findings is verdict.new and (verdict.base_broken or finding.tool in verdict.unfinished)
+            print(f"{'uncompared' if uncompared else state} {finding.level}: {finding.path}:{finding.line}: "
+                  f"{finding.message} {finding.rule}".rstrip())
+            if finding.diff and findings is verdict.new:
+                print(finding.diff)
+    print(f"::{token}::")
+    return 0 if verdict.passes else 1
+
+
+if __name__ == "__main__":
+    sys.stdout.reconfigure(encoding="utf-8")
+    sys.exit(report(Path(os.environ["RUNNER_TEMP"]) / "code-quality"))

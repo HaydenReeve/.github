@@ -1,0 +1,78 @@
+name: Code quality
+description: Fails a pull request that introduces an error or a warning, or makes a tidy file untidy.
+
+inputs:
+  solution:
+    description: The solution file to check, at the repository root.
+    required: true
+
+runs:
+  using: composite
+  steps:
+    ## A pull request's merge commit has the base branch as its first parent. The two then differ only by the pull
+    ## request's own changes.
+    - name: Find the changed files
+      id: scope
+      shell: bash
+      run: |
+        if ! git rev-parse --verify --quiet 'HEAD^2' > /dev/null; then
+          echo "::error::Check out the pull request's merge commit with 'fetch-depth: 2'."
+          exit 1
+        fi
+        mkdir -p "$RUNNER_TEMP/code-quality"
+        git diff --name-status --find-renames --diff-filter=R -z 'HEAD^1' HEAD > "$RUNNER_TEMP/code-quality/renames"
+        ## These files can change a result. A `*` also matches folders.
+        covers=('*.cs' '*.csproj' '*.sln' '*.slnx' '*.props' '*.targets' '*.resx' '*.editorconfig' '*.globalconfig'
+          '*.dotsettings' '*.ruleset' '*.rsp' '*packages.lock.json' '*global.json' '*nuget.config' '*dotnet-tools.json'
+          '.github/workflows/*' '.github/actions/*')
+        run=true
+        if git --icase-pathspecs diff --quiet --no-renames 'HEAD^1' HEAD -- "${covers[@]}"; then
+          echo "The pull request changes no file this check covers."
+          run=false
+        fi
+        echo "run=$run" >> "$GITHUB_OUTPUT"
+
+    ## The JetBrains tools run on the .NET 10 runtime, and this SDK also builds projects for older versions of .NET.
+    - name: Set up .NET
+      if: steps.scope.outputs.run == 'true'
+      uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+      with:
+        dotnet-version: 10.0.x
+
+    ## A failed side doesn't stop the job, because the Report step decides the result.
+    - name: Inspect the pull request
+      if: steps.scope.outputs.run == 'true'
+      continue-on-error: true
+      shell: bash
+      env:
+        SOLUTION: ${{ inputs.solution }}
+      run: bash "$GITHUB_ACTION_PATH/inspect.sh" head HEAD
+
+    ## Goes second, so it can use the packages that the pull request's side downloaded. A failed download here would
+    ## read as a base branch that doesn't build, and nothing would block.
+    - name: Inspect the base commit
+      if: steps.scope.outputs.run == 'true'
+      continue-on-error: true
+      shell: bash
+      env:
+        SOLUTION: ${{ inputs.solution }}
+      run: bash "$GITHUB_ACTION_PATH/inspect.sh" base 'HEAD^1'
+
+    ## Applies the gate. It runs after any failed step too, so the comment never shows an older result.
+    - name: Report
+      if: ${{ !cancelled() && steps.scope.outputs.run != 'false' }}
+      shell: bash
+      env:
+        SOLUTION: ${{ inputs.solution }}
+      run: python3 "$GITHUB_ACTION_PATH/../../src/checks.py"
+
+    ## GitHub gives a pull request from a fork a read-only token. Its report appears only in the job summary.
+    ## With nothing to check, this removes the comment that an earlier push left.
+    - name: Comment
+      if: ${{ !cancelled() && github.event.pull_request.head.repo.full_name == github.repository }}
+      continue-on-error: true
+      uses: marocchino/sticky-pull-request-comment@c3e6139e1aa911ef0265c0fbefdcf036f68acdfe # v4.0.2
+      with:
+        header: code-quality
+        path: ${{ runner.temp }}/code-quality/comment.md
+        delete: ${{ steps.scope.outputs.run == 'false' }}
