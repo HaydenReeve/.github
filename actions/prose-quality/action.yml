@@ -57,16 +57,10 @@ runs:
       run: |
         out="$RUNNER_TEMP/prose-quality"
         export PATH="$out:$PATH"
-        ## Vale writes its own error in place of the result.
-        lint() {
-          (cd "$1" && vale --no-global --no-exit --output=JSON --config "$out/$2" .) > "$3" || { cat "$3"; return 1; }
-        }
         ## The event holds the title and the description from when it happened, and a second run of the job keeps it.
         gh api "repos/$GITHUB_REPOSITORY/pulls/$PULL" > "$out/api.json"
-        python3 "$GITHUB_ACTION_PATH/../../src/prose.py" text
         ## Plainsong judges the structure of a page, which a short description doesn't have.
         { cat "$out/rules.ini"; printf '[{title,description}.md]\nBasedOnStyles = House, A11y\n'; } > "$out/pull.ini"
-        lint "$out/pull" pull.ini "$out/pull.json"
         git worktree add --quiet --detach "$out/head" HEAD
         git worktree add --quiet --detach "$out/base" 'HEAD^1'
         ## The repository's own sections go last, so they win. The lines above its first section stay out, because they
@@ -75,8 +69,7 @@ runs:
         if [ -f "$out/head/.vale.ini" ]; then
           sed -n '/^[[:space:]]*\[/,$p' "$out/head/.vale.ini" >> "$out/files.ini"
         fi
-        lint "$out/head" files.ini "$out/head.json"
-        lint "$out/base" files.ini "$out/base.json"
+        python3 "$GITHUB_ACTION_PATH/../../src/prose.py" lint
 
     ## Applies the gate. It runs after any failed step too, so the comment never shows an older result.
     - name: Report

@@ -218,7 +218,7 @@ The rules can't stop everything, and the command reports only what it reads.
 
 ## Prose quality
 
-`actions/prose-quality` fails a pull request that adds text which breaks the [prose rules](#prose-rules). It never fails one for text that was there before.
+`actions/prose-quality` fails a pull request that adds text which breaks the [prose rules](#prose-rules). Text that was already there blocks only when you edit the flagged part or move it to another file.
 
 It reads every Markdown file, the comments in code, and the pull request's title and description. The rules come from `vale/House` at the version your repository calls. Both the base branch and the pull request are read with the same rules, so an update to the rules never blocks a pull request.
 
@@ -230,6 +230,8 @@ It reads every Markdown file, the comments in code, and the pull request's title
 | A new suggestion | Passes |
 | A new suppression without a reason | Fails |
 | A new suppression with a reason | Passes, and the comment lists it |
+| A new error or warning in text that a suppression covers, even an old suppression | Passes, and the comment lists it |
+| New front matter that Vale fails to read, such as invalid YAML | Fails, and the comment names the file |
 | A change to `.vale.ini` or to the files that run this check | Passes, and the comment names each file |
 | The title and the description of a pull request from Dependabot | Not read |
 | A download that fails, or a missing rule package | Fails, and the comment asks you to run the job again |
@@ -268,7 +270,7 @@ runs:
     - uses: HaydenReeve/.github/actions/prose-quality@<version>
 ```
 
-Copy [`.github/workflows/prose_quality.yml`](.github/workflows/prose_quality.yml) and change its last line to `uses: ./.github/actions/prose-quality`. In `.github/dependabot.yml`, add `/.github/actions/prose-quality` to the `directories` list. After you merge the workflow, add `Prose quality` to the repository's checks in `rulesets/repositories.json`, and [apply the rules](#apply-the-rules).
+Copy [`.github/workflows/prose_quality.yml`](.github/workflows/prose_quality.yml) and change its last line to `uses: ./.github/actions/prose-quality`. In `.github/dependabot.yml`, add `/.github/actions/prose-quality` to the `directories` list. If the repository has no `dependabot.yml`, first set up the update files and auto-merge as [Code quality](#code-quality) describes. After you merge the workflow, add `Prose quality` to the repository's `required_checks` in `rulesets/repositories.json`, and [apply the rules](#apply-the-rules).
 
 ### Limits
 
@@ -277,9 +279,10 @@ Some text that breaks a rule can still pass, and some old text can block.
 - The check pairs findings by file, rule, and flagged text, and it ignores line numbers. A pull request can fix one finding and add another with the same rule and text in the same file, and the check then passes it. A rule about long sentences flags only the first word, so a swap of two long sentences that both start with "The" passes.
 - When a pull request edits the flagged text of an old finding, the finding counts as new. So does a finding that moves to another file, unless Git reads the move as a rename of the whole file.
 - It reads comments only in the file types that [Prose rules](#prose-rules) lists. It doesn't read text in JSON or YAML files, comments in PowerShell files, commit messages, or issues.
-- Text that a pull request adds to a passage or a folder that was already exempt passes, and the comment doesn't list it.
+- Text that a pull request adds to a file that `.vale.ini` already exempts passes, and the comment doesn't list it.
+- When a pull request mends front matter that Vale couldn't read, an old fault inside it counts as new.
 - It counts the words of a reason, and can't tell a good one from a bad one. The comment lists each reason for you to judge.
-- A suppression counts even where Vale ignores it, such as inside a block of example code. One that follows a backtick or a quote mark doesn't count.
+- A suppression needs a reason even where Vale ignores it, such as inside a block of example code or a string. Backticks mark an example, which needs none.
 - A pull request can change the workflow that runs the check, or the version it calls. The comment names a change to those files, but a changed workflow can also stop the comment.
 
 ## Prose rules

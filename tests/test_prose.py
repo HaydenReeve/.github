@@ -14,6 +14,8 @@ CHANGES, RULES, LINT, REPORT = "Find the changes", "Install the rules", "Lint", 
 OFF, ON = ("<!-- vale" + state for state in (" off -->", " on -->"))
 # An error, a warning, and a suggestion.
 COLOUR, LEVERAGE, CARRY = "The color is new.", "You can leverage the tool.", "They carry the box."
+# YAML reads the second colon as another key.
+BROKEN = "---\ndescription: Use this: it helps.\n---\n\n"
 SOMEONE, DEPENDABOT = "someone", "dependabot[bot]"
 PIN = ".github/actions/prose-quality/action.yml"
 
@@ -45,7 +47,11 @@ class ProseTests(unittest.TestCase):
     def check(self, base, head, **text):
         """Gives the exit code, the new errors and warnings as `path:line: rule`, and the comment, if it posts one."""
         self.pull = self.open(base, head, **text)
-        code, self.log = self.pull.run(CHANGES, LINT, REPORT)
+        # A job passes only when each of its steps does.
+        code, self.log = self.pull.run(CHANGES, LINT)
+        self.assertEqual(code, 0, self.log)
+        code, log = self.pull.run(REPORT)
+        self.log += log
         new = re.findall(r"^new (?:error|warning): (.*?:\d+): .* (\S+)$", self.log, re.MULTILINE)
         posts = self.pull.output.read_text() == "comment=true\n"
         return code, [f"{place} {rule}" for place, rule in new], self.pull.comment if posts else None
@@ -54,7 +60,8 @@ class ProseTests(unittest.TestCase):
         code, new, comment = self.check({"page.md": "# Page\n"}, {
             "page.md": f"# Page\n\n{COLOUR}\n\n{CARRY}\n", ".github/hidden.md": f"{LEVERAGE}\n",
             "a.py": "# The color is new.\ncolor = 'color'\n", "a.cs": "/// <summary>The color is new.</summary>\n",
-            "a.js": "// You can leverage it.\n"}, title="Changed the color", body=f"First line.\n\n{LEVERAGE}\n")
+            "a.js": "// You can leverage it.\n"}, title="Changed the color",
+            body=f"First line.\n\n{LEVERAGE}\n\n{CARRY}\n")
         self.assertEqual(code, 1, self.log)
         self.assertEqual(sorted(new), [
             ".github/hidden.md:1 House.BannedWords", ".github/hidden.md:1 ai-tells.OverusedVocabularyVerbs",
@@ -69,12 +76,15 @@ class ProseTests(unittest.TestCase):
             {"same.md": old, "moved.md": old, "old name.md": old * 3, "wrapped.md": "We asked various stakeholders.\n",
              "fixed.md": old, "a.py": "# The color is old.\n", "quotes/one.md": old,
              # The pull request ends this exemption, and leaves the text as it is.
-             ".vale.ini": "[quotes/**]\nBasedOnStyles =\n"},
+             ".vale.ini": "[quotes/**]\nBasedOnStyles =\n",
+             # Vale can't read the front matter of either file. The pull request mends one, and leaves the other.
+             "broken.md": "\n" + BROKEN + COLOUR, "mended.md": BROKEN + COLOUR},
             {"same.md": old + "\nMore text.\n", "moved.md": f"# Page\n\nMore text.\n\n{LEVERAGE}\n\n{COLOUR}\n",
              "new name.md": old * 3, "wrapped.md": "We asked various\nstakeholders.\n",
-             "fixed.md": "# Page\n", "a.py": "\n\n\n# The color is old, and more.\n", "quotes/one.md": old})
+             "fixed.md": "# Page\n", "a.py": "\n\n\n# The color is old, and more.\n", "quotes/one.md": old,
+             "broken.md": "\n" + BROKEN + COLOUR, "mended.md": BROKEN.replace(": it", ", it") + COLOUR})
         self.assertEqual((code, new), (0, []), self.log)
-        self.assertIn("✅ Prose quality passes: 3 fixed", comment)
+        self.assertIn("✅ Prose quality passes: 4 fixed", comment)
 
     def test_a_fix_does_not_make_up_for_a_new_finding(self):
         code, new, comment = self.check(
@@ -101,6 +111,7 @@ class ProseTests(unittest.TestCase):
         code = "x = 1\n"
         self.assertEqual(self.check({"a.py": code}, {"a.py": "# A comment.\nx = 2\n"}), (0, [], None))
         self.assertIsNotNone(self.check({"a.py": code}, {"a.py": "# The color.\n"})[2])
+        self.assertIsNotNone(self.check({"a.py": f"# {OFF}\n"}, {"a.py": f"# {OFF}\n\n# The color.\n"})[2])
         self.assertIsNotNone(self.check({"a.md": "One.\n"}, {"a.md": "Two.\n"})[2])
 
     def test_a_repository_exempts_text_with_the_comment_saying_so(self):
@@ -109,17 +120,38 @@ class ProseTests(unittest.TestCase):
         exempt = "Packages = nothing\nStylesPath = nowhere\nMinAlertLevel = error\n\n[quotes/**]\nBasedOnStyles =\n"
         code, new, comment = self.check({"page.md": "# Page\n"}, {
             "page.md": f"# Page\n\n{OFF} {reason}\n\n{COLOUR}\n\n{ON}\n\nIts {rule}color{end} is new.\n",
-            "quotes/one.md": f"{COLOUR}\n", ".vale.ini": exempt,
+            "quotes/one.md": f"{COLOUR}\n", ".vale.ini": exempt, "vale/House/.vale.ini": "", "src/prose.py": "",
             "a.py": f"# The next line comes from the specification.\n# {OFF}\n\n# The color is new.\n"})
         self.assertEqual((code, new), (1, []), self.log)
         self.assertIn("1 to fix", comment)
         self.assertRegex(comment, r"\*\*1 new suppression without a reason\*\*\n.*page\.md:9")
         self.assertRegex(comment, r"\*\*2 new suppressions with a reason\*\*\n.*a\.py:2.*\n.*page\.md:3")
-        self.assertRegex(comment, r"\*\*1 changed check file\*\*\n  - <code>\.vale\.ini</code>")
+        self.assertRegex(comment, r"\*\*3 changed check files\*\*\n  - <code>\.vale\.ini</code>")
+        # The quoted text, the text in the comment, and the text without a reason.
+        self.assertRegex(comment, r"\*\*3 new findings hidden by a suppression\*\*\n"
+                                  r".*a\.py:4.*\n.*page\.md:5.*\n.*page\.md:9")
+
+    def test_new_text_that_an_old_suppression_hides_is_listed(self):
+        quote = f"{OFF} <!-- Quoted from the release notes. -->\n\n{LEVERAGE}\n\n"
+        old = f"Text.\n\n{quote}{ON}\n\nMore text.\n"
+        for name, page in (("the end goes", f"Text.\n\n{quote}More text.\n\n{COLOUR}\n"),
+                           ("the start moves up", f"{OFF} <!-- Quoted from the release notes. -->\n\n{COLOUR}\n\n"
+                                                  f"{LEVERAGE}\n\n{ON}\n\nMore text.\n"),
+                           ("text goes inside", old.replace(LEVERAGE, f"{LEVERAGE}\n\n{COLOUR}"))):
+            with self.subTest(name):
+                code, new, comment = self.check({"page.md": old}, {"page.md": page})
+                self.assertEqual((code, new), (0, []), self.log)
+                self.assertRegex(comment, r"\*\*1 new finding hidden by a suppression\*\*\n.*House\.Spelling")
+
+    def test_new_front_matter_that_vale_cannot_read_blocks(self):
+        code, new, comment = self.check({}, {"page.md": BROKEN + COLOUR})
+        self.assertEqual((code, new), (1, ["page.md:1 E201", "page.md:5 House.Spelling"]))
+        self.assertIn("mapping values are not allowed in this context. Fix it, or exempt the file", comment)
 
     def test_a_suppression_without_a_reason_blocks(self):
         off = OFF[5:-4]
         for page in (f"{OFF}\n{COLOUR}\n", f"# A heading in words\n{OFF}\n\n{COLOUR}\n",
+                     f'She said "{OFF}\n\n{COLOUR}\n', f"Run `x`{OFF}\n\n{COLOUR}\n",
                      f"<!--\n{off}\n-->\n\n{COLOUR}\n", "<!-- vale" + " styles = Plainsong -->\n\n" + COLOUR):
             with self.subTest(page):
                 code, new, comment = self.check({"page.md": "# Page\n"}, {"page.md": page})
@@ -134,8 +166,11 @@ class ProseTests(unittest.TestCase):
     def test_a_check_that_cannot_finish_never_passes(self):
         page = {"page.md": "# Page\n"}
 
-        def unfinished(pull):
-            code, log = pull.run(CHANGES, LINT, REPORT)
+        def unfinished(pull, lint_fails=True):
+            code, log = pull.run(CHANGES, LINT)
+            self.assertEqual(bool(code), lint_fails, log)
+            code, more = pull.run(REPORT)
+            log += more
             self.assertEqual((code, pull.output.read_text()), (1, "comment=true\n"), log)
             self.assertIn("❌ Prose quality fails: the check did not finish", pull.comment)
             self.assertIn("::error::The check did not finish", log)
@@ -154,9 +189,11 @@ class ProseTests(unittest.TestCase):
             shutil.copytree(self.rules.out / "styles", pull.out / "styles", ignore=lambda *_: [".vale-config"])
             rules = (pull.out / "rules.ini").read_text().replace(self.rules.out.as_posix(), pull.out.as_posix())
             (pull.out / "rules.ini").write_text(rules, newline="\n")
-            unfinished(pull)
+            unfinished(pull, lint_fails=False)
         with self.subTest("the repository names a style that doesn't exist"):
-            unfinished(self.open(page, {**page, ".vale.ini": "[*.md]\nBasedOnStyles = Missing\n"}))
+            pull = self.open(page, {**page, ".vale.ini": "[*.md]\nBasedOnStyles = Missing\n"})
+            unfinished(pull)
+            self.assertRegex(pull.comment, "Vale's error: .*Missing")
 
 
 if __name__ == "__main__":

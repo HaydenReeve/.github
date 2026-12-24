@@ -74,6 +74,8 @@ class Change:
     outside: list[str] = field(default_factory=list)
     # The changed files that decide which checks run, and at which version.
     checks: list[str] = field(default_factory=list)
+    # The new findings that a suppression hides.
+    hidden: list[Finding] = field(default_factory=list)
 
     @property
     def unexplained(self) -> list[Suppression]:
@@ -468,6 +470,9 @@ def to_read(change: Change, context: Context) -> list[str]:
     if explained:
         lines += [f"- **{plural(len(explained), 'new suppression')} with a reason**",
                   *suppression_lines(explained, context), ""]
+    if change.hidden:
+        lines += [f"- **{plural(len(change.hidden), 'new finding')} hidden by a suppression**",
+                  *finding_lines(change.hidden, context), ""]
     return ["### Read these before you merge", "", *lines] if lines else []
 
 
@@ -493,8 +498,8 @@ def passed(check: str, old: list[Finding], fixed: list[Finding], change: Change)
     title = f"✅ {check} passes: " + (f"{len(fixed):,} fixed" if fixed else
                                      "nothing new to fix" if old else "nothing to fix")
     # A suppression can also clear a finding.
-    return title, [f"This pull request clears {plural(len(fixed), 'finding')}."
-                   + ("" if change.suppressions else " Nice work.") if fixed else
+    praise = "" if change.suppressions or change.hidden else " Nice work."
+    return title, [f"This pull request clears {plural(len(fixed), 'finding')}.{praise}" if fixed else
                    "This pull request doesn't add an error or a warning.", ""]
 
 
@@ -629,6 +634,8 @@ def log(verdict: Verdict) -> None:
         print(f"outside the solution: {path}")
     for found in verdict.change.suppressions:
         print(f"new suppression with{'' if found.reason else 'out'} a reason: {found.path}:{found.line}: {found.code}")
+    for finding in verdict.change.hidden:
+        print(f"hidden {finding.level}: {finding.path}:{finding.line}: {finding.message} {finding.rule}")
     for path in verdict.change.checks:
         print(f"changed check file: {path}")
 
