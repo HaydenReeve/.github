@@ -72,17 +72,23 @@ def run_vale(out: Path, folder: str, config: str, result: str) -> None:
     if unreadable:
         for error in unreadable:
             path = out / folder / error["Path"]
-            path.write_bytes(FRONT_MATTER.sub(lambda match: b"\n" * match[0].count(b"\n"), path.read_bytes()))
+            content = path.read_bytes()
+            block = FRONT_MATTER.match(content)
+            # Vale reads nothing in the block, so any change to it has to count as new.
+            error["Match"] = block[0].decode("utf-8", "replace") if block else ""
+            path.write_bytes(FRONT_MATTER.sub(lambda match: b"\n" * match[0].count(b"\n"), content))
         done, errors = run()
     if done.returncode:
         reason = "; ".join(f"{error['Path']}: {error['Text']}".removeprefix(": ") for error in errors) or done.stderr
         (out / "error").write_text(reason, encoding="utf-8")
         raise SystemExit(f"::error::Vale failed on {folder}. {reason}")
     findings = json.loads(done.stdout)
+    # The repository's `.vale.ini` doesn't apply to the title or the description.
+    advice = "Fix it." if folder == PULL else "Fix it, or exempt the file in .vale.ini."
     for error in unreadable:
         findings.setdefault(error["Path"], []).append({
-            "Line": error["Line"], "Check": error["Code"], "Severity": "error", "Match": "front matter",
-            "Message": f"Vale can't read this front matter: {error['Text']}. Fix it, or exempt the file in .vale.ini."})
+            "Line": error["Line"], "Check": error["Code"], "Severity": "error", "Match": error["Match"],
+            "Message": f"Vale can't read this front matter: {error['Text']}. {advice}"})
     (out / result).write_text(json.dumps(findings), encoding="utf-8")
 
 

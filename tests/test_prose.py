@@ -147,6 +147,17 @@ class ProseTests(unittest.TestCase):
         code, new, comment = self.check({}, {"page.md": BROKEN + COLOUR})
         self.assertEqual((code, new), (1, ["page.md:1 E201", "page.md:5 House.Spelling"]))
         self.assertIn("mapping values are not allowed in this context. Fix it, or exempt the file", comment)
+        # A repository can't exempt its description.
+        _, new, comment = self.check({}, {}, body=BROKEN + "Text.")
+        self.assertEqual(new, ["description.md:1 E201"])
+        self.assertTrue("Fix it." in comment and "exempt the file" not in comment, comment)
+
+    def test_new_text_in_front_matter_that_vale_cannot_read_blocks(self):
+        page = f"{BROKEN}One.\n"
+        for name, head in (("a new line", page.replace("\n---", "\nsummary: You can leverage it.\n---")),
+                           ("the block grows", f"{BROKEN.rstrip()[:-3]}\n{COLOUR}\n\n---\n\nOne.\n")):
+            with self.subTest(name):
+                self.assertEqual(self.check({"page.md": page}, {"page.md": head})[:2], (1, ["page.md:1 E201"]))
 
     def test_a_suppression_without_a_reason_blocks(self):
         off = OFF[5:-4]

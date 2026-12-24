@@ -212,13 +212,12 @@ The rules can't stop everything, and the command reports only what it reads.
 - GitHub accepts a tag such as `v1.2.3.4`, because its patterns can't match a version exactly.
 - Without Tested Tags, a version tag can go on a commit whose tests fail.
 - Tested Tags reads the results on the commit, and doesn't check that the commit is on `main`.
-- GitHub's documentation says that a tag ruleset can require checks, but GitHub hasn't refused a tag here yet. Dependabot offers the tag itself to other repositories, so check that `Unit tests` and `House tests` passed on a commit before you tag it.
 - The command reports a ruleset that `rules.json` doesn't have, and never deletes it.
 - It checks the settings in `rules.json` and no others.
 
 ## Prose quality
 
-`actions/prose-quality` fails a pull request that adds text which breaks the [prose rules](#prose-rules). Text that was already there blocks only when you edit the flagged part or move it to another file.
+`actions/prose-quality` fails a pull request that adds text which breaks the [prose rules](#prose-rules). Text that was already there blocks only when you edit the flagged part, move it to another file, or remove a marker that hid it.
 
 It reads every Markdown file, the comments in code, and the pull request's title and description. The rules come from `vale/House` at the version your repository calls. Both the base branch and the pull request are read with the same rules, so an update to the rules never blocks a pull request.
 
@@ -307,7 +306,7 @@ Older versions apply the public packages last, so they override these rules.
 
    ```ini
    StylesPath = .vale/styles
-   Packages = https://github.com/HaydenReeve/.github/releases/download/v0.3.2/House.zip
+   Packages = https://github.com/HaydenReeve/.github/releases/latest/download/House.zip
    ```
 
 2. Add `.vale/` to `.gitignore`.

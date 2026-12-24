@@ -1,6 +1,8 @@
 # Leak guard
 
-These hooks block commits and pushes that contain personal or machine-specific data. `pre-commit` scans the staged diff and the names of new files. `pre-push` scans every pushed commit, its message, and the name of the pushed branch, catching commits made with `git commit --no-verify`.
+These hooks block commits and pushes that contain personal or machine-specific data.
+
+`pre-commit` scans the staged diff and the names of new files. `pre-push` scans every pushed commit, its message, and the name of the pushed branch, catching commits made with `git commit --no-verify`.
 
 Each finding prints only its rule and location:
 
