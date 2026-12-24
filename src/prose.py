@@ -39,6 +39,8 @@ END = re.compile(r"<!--\s*vale\s+(?:on|[^=<>]+=\s+(?:YES|on))\s*-->")
 # Text in backticks. Vale obeys no marker there, so it's an example.
 CODE_SPAN = re.compile(r"(?<!`)(`+)(?!`).*?(?<!`)\1(?!`)")
 FRONT_MATTER = re.compile(rb"\A\s*(---|\+\+\+)[ \t\r]*\n.*?^\1[ \t\r]*$", re.DOTALL | re.MULTILINE)
+# A first line that Vale reads as the start of front matter.
+OPENING = re.compile(r"\A(\s*)(?:---|\+\+\+|\{)[ \t\r]*$", re.MULTILINE)
 
 
 def without_markers(value: str) -> str:
@@ -46,12 +48,14 @@ def without_markers(value: str) -> str:
     return re.sub(r"(<!--[\s#/*]*)vale\b", r"\1-vale", value)
 
 
-def lint_text(out: Path) -> None:
+def lint_text(out: Path, front_matter: bool = True) -> None:
     """Runs Vale on the text from outside the repository. A marker in the title or the description would silence a rule
     with no diff to show it, so none works there.
     """
     pull = json.loads(read(out / "api.json"))
     texts = {TITLE: pull["title"], DESCRIPTION: pull["body"] or ""}
+    if not front_matter:
+        texts[DESCRIPTION] = OPENING.sub(r"\1***", texts[DESCRIPTION])
     (out / "pull").mkdir(exist_ok=True)
     for name, value in (texts | CANARIES).items():
         value = without_markers(value).replace("\r", "")
@@ -233,7 +237,8 @@ def issue(out: Path) -> int:
     if json.loads(read(out / "api.json"))["author_association"] not in TEAM:
         print("The check reads only an issue from the owner, a member, or a collaborator.")
         return 0
-    lint_text(out)
+    # GitHub doesn't read front matter in an issue, so an opening `---` or `{` is part of its text.
+    lint_text(out, front_matter=False)
     findings = read_text(out)
     log(compare(Side([]), Side(findings), Change()))
     if found := blocking(findings):
@@ -241,8 +246,8 @@ def issue(out: Path) -> int:
         (out / "comment.md").write_text("\n".join([
             "<!-- prose-quality -->", f"### Prose quality: {len(found):,} to fix", "",
             *finding_lines([placed(finding) for finding in found], run_context("")), "",
-            "<sub>Edit the issue to run the check again. This comment disappears when nothing is left to fix. · "
-            "[The rules](https://github.com/HaydenReeve/.github#prose-rules) · "
+            "<sub>Edit the issue to run the check again. The check removes this comment when nothing is left to fix, "
+            "and also when a run fails. · [The rules](https://github.com/HaydenReeve/.github#prose-rules) · "
             f"[Workflow run]({run_page()})</sub>", ""]), encoding="utf-8", newline="\n")
     return 0
 

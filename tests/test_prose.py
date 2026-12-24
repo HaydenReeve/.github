@@ -296,6 +296,18 @@ class IssueTests(unittest.TestCase):
         self.assertEqual(self.save(body=CARRY), (0, {}))
         self.assertIn("new suggestion: description.md:1", self.log)
 
+    def test_text_that_opens_like_front_matter_is_read_as_text(self):
+        for start, end in (("---", "---"), ("\n+++ ", "+++"), ("{", "}")):
+            with self.subTest(start=start):
+                self.assertEqual(self.save(body=f"{start}\n\nThe page is missing.\n\n{end}\n\nAdd it."), (0, {}))
+                code, comments = self.save(body=f"{start}\r\n\r\n{COLOUR}\r\n\r\n{end}\r\n\r\nAdd it.")
+                self.assertEqual((code, len(comments)), (0, 1), self.log)
+                self.assertRegex(*comments.values(), "1 to fix(.|\n)*House.Spelling")
+                self.save()
+
+    def test_a_quote_in_a_code_block_gets_no_comment(self):
+        self.assertEqual(self.save(body=f"The build says:\n\n```text\n{COLOUR} {LEVERAGE}\n```"), (0, {}))
+
     def test_only_the_owner_and_collaborators_get_a_comment(self):
         for author in ("NONE", "CONTRIBUTOR", "FIRST_TIME_CONTRIBUTOR"):
             self.assertEqual(self.save(body=COLOUR, author=author), (0, {}), author)

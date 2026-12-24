@@ -283,6 +283,8 @@ The same action comments on an issue when its title or description breaks a rule
 
 The check reads only the issues that the repository's own people open, including through an agent that uses their account. The prose rules are for all the text that these repositories publish, so leaving out a stranger's report is a choice, made to welcome the report. The check doesn't read an issue that a bot opens under its own name either.
 
+Put a quote or a pasted log that must keep its wording in a code block, which the check doesn't read.
+
 To use it, first set up the action file as [Use it](#use-it-3) describes. Then copy [`.github/workflows/issue_prose.yml`](.github/workflows/issue_prose.yml) and change its last line to `uses: ./.github/actions/prose-quality`. The workflow runs once it's on the default branch.
 
 ### Limits
