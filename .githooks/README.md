@@ -23,8 +23,6 @@ To find a numbered file, count down the list that `git diff --cached --name-only
 | `denylist` | Terms from your private denylist file, in any case |
 | `credential` | Secrets, through [gitleaks](https://github.com/gitleaks/gitleaks) and the rules in `gitleaks.toml` |
 
-`identity` doesn't apply to the name of a branch, which often starts with its owner's public handle.
-
 The credential rule ignores `gitleaks:allow` comments, and `.gitleaks.toml` and `.gitleaksignore` files. When a match isn't a leak, reword the text. For a false credential, you can instead add an allowlist entry to `gitleaks.toml` in [`HaydenReeve/.github`](https://github.com/HaydenReeve/.github/blob/main/.githooks/gitleaks.toml), and copy the file from there.
 
 The hooks don't read a commit's author, the message of a tag, or a file that Git calls binary, such as an image or a UTF-16 file. The credential rule also skips files that `gitleaks` expects to be safe, such as an SVG image or an npm lock file.
@@ -48,6 +46,6 @@ You can also point `leakguard.allowlist` at a file of exact strings, such as you
 git config --local leakguard.allowlist <path>
 ```
 
-The guard removes each exact, case-sensitive allowed string from a line before testing it against `identity` and `denylist`. The same term elsewhere on the line still blocks. The other rules still test the allowed string.
+The guard removes each exact, case-sensitive allowed string from a line before testing it against `identity` and `denylist`. The same term elsewhere on the line still blocks. The other rules still test the allowed string. In the name of a pushed branch, the allowed string matches in any case, because branches often start with a lower-case handle.
 
 If `leakguard.allowlist` points to a missing file, the guard blocks every commit and push.

@@ -113,7 +113,8 @@ class HookTests(RepositoryTest):
     def test_refuses_a_commit_with_a_leak(self):
         before = self.git("rev-parse", "HEAD")
         self.stage({
-            "a.txt": "\n".join((TERM.upper(), PROFILE, DRIVE, EMAIL, USER, MACHINE.lower(), NAME.split()[1], ADDRESS)),
+            "a.txt": "\n".join((TERM.upper(), PROFILE, DRIVE, EMAIL, USER, MACHINE.lower(), NAME.split()[1], ADDRESS,
+                                HANDLE.lower())),
             "key.txt": SILENCED_TOKEN, **SILENCERS, f"{TERM}/empty.txt": "", f"{TERM}/plan b.txt": f"one\n{DRIVE}\n",
             f"mail/{EMAIL}": "", "old.txt": None, f"to {TERM.lower()}.txt": "a file to rename\n"})
         # Windows can't have this file on disk, but a commit from another system can hold it.
@@ -122,7 +123,8 @@ class HookTests(RepositoryTest):
         run = self.run_git("commit", "-m", "Added files")
         self.assert_refused(
             run, "denylist a.txt:1", "profile-path a.txt:2", "drive-path a.txt:3", "email a.txt:4", "identity a.txt:5",
-            "identity a.txt:6", "identity a.txt:7", "email a.txt:8", "identity a.txt:8", "credential key.txt:1",
+            "identity a.txt:6", "identity a.txt:7", "email a.txt:8", "identity a.txt:8", "identity a.txt:9",
+            "credential key.txt:1",
             # The names in Git's order: the two silencers, the folder's two files, `a.txt`, and so on.
             "denylist file name:3", "denylist file name:4", "drive-path file 4:2", "email file name:7",
             "denylist file name:8", "drive-path file name:9", "credential file 9:1")
@@ -138,7 +140,8 @@ class HookTests(RepositoryTest):
         run = self.run_git("push", "origin", f"HEAD:refs/heads/wren/{TERM.lower()}")
         self.assert_refused(
             run, f"credential {first}:key.txt:1", f"denylist {first}:file name:3", f"denylist {first}:message:3",
-            f"credential {second}:message:3", f"denylist {second}:branch name:1")
+            f"credential {second}:message:3", f"denylist {second}:branch name:1",
+            f"identity {second}:branch name:1")
         self.assert_nothing_private("\n".join(line for line in run.stdout.splitlines() if line.startswith("leakguard")))
         self.assertEqual(self.git("ls-remote", "origin"), "")
 

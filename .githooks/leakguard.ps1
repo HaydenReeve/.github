@@ -108,7 +108,7 @@ $textPlaces = [Collections.Generic.List[string]]::new()
 $hiddenFiles = [Collections.Hashtable]::new([StringComparer]::Ordinal)
 
 # Gives each rule that the text breaks.
-function Get-BrokenRules([string]$Text) {
+function Get-BrokenRules([string]$Text, [StringComparison]$AllowCase = 'Ordinal') {
     foreach ($rule in $patternRules.Keys) {
         if ($Text -match $patternRules[$rule]) { $rule }
     }
@@ -116,16 +116,14 @@ function Get-BrokenRules([string]$Text) {
         if ($m.Value -notmatch $publicEmail) { 'email'; break }
     }
     $termText = $Text
-    foreach ($term in $allowTerms) { $termText = $termText.Replace($term, '') }
+    foreach ($term in $allowTerms) { $termText = $termText.Replace($term, '', $AllowCase) }
     if (Test-ContainsAny $termText $identityTerms) { 'identity' }
     if (Test-ContainsAny $termText $denyTerms) { 'denylist' }
 }
 
 # Scans one line of text that is outside the files.
-function Test-Text([string]$Text, [string]$Location, [string]$ExceptRule) {
-    foreach ($rule in Get-BrokenRules $Text) {
-        if ($rule -ne $ExceptRule) { $findings.Add("$rule $Location") }
-    }
+function Test-Text([string]$Text, [string]$Location, [StringComparison]$AllowCase = 'Ordinal') {
+    foreach ($rule in Get-BrokenRules $Text $AllowCase) { $findings.Add("$rule $Location") }
     $textLines.Add($Text)
     $textPlaces.Add($Location)
 }
@@ -270,9 +268,8 @@ try {
             $localSha, $remoteRef = $parts[1..2]
             if ($localSha -match '^0+$') { continue }   # branch deletion
             $tips += $localSha
-            # A branch name starts with its owner's public handle, which often
-            # holds an identity term.
-            Test-Text $remoteRef "$($localSha.Substring(0, 7)):branch name:$n" -ExceptRule identity
+            # A branch name often starts with its owner's public handle in lower case.
+            Test-Text $remoteRef "$($localSha.Substring(0, 7)):branch name:$n" 'OrdinalIgnoreCase'
             $n++
         }
         $commitCount = $tips ? (Test-Range ($tips + $exclude)) : 0
