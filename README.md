@@ -118,7 +118,7 @@ python src/rulesets.py
 
 It needs Python 3.11 or later, and the [GitHub CLI](https://cli.github.com) with an admin's login. It only reads, and it exits with an error when a repository differs. It finds the repositories on GitHub and skips forks.
 
-- `rulesets/rules.json` holds the four rulesets, the merge settings, and the security settings. In a branch name, `{owner}` stands for the owner's handle in lowercase. They require the `Leak guard` check everywhere.
+- `rulesets/rules.json` holds the four rulesets, the merge settings, and the security settings. The main branch requires the `Leak guard` check everywhere. In a branch name, `{owner}` stands for the owner's handle in lowercase.
 - `rulesets/repositories.json` lists each public repository with the other checks it requires. Add `"release_branches": true` to protect `release/*` branches with the rules of the main branch.
 
 ### Apply the rules
@@ -136,7 +136,11 @@ The command prints each difference, changes it on GitHub, then reads the reposit
 
 ### Limits
 
+The rules can't stop everything, and the command reports only what it reads.
+
 - The report has one line for a private repository. GitHub's free plan gives it no rulesets and no automatic merge, so a check can comment there but can't block. Run the command again after you make the repository public.
+- The command doesn't read workflows. A new test job can't block a pull request until `repositories.json` lists its check.
+- An admin can still change a ruleset or turn it off. The report shows that only when somebody runs it.
 - An admin can still move or delete a version tag.
 - GitHub accepts a tag such as `v1.2.3.4`, because its patterns can't match a version exactly.
 - The rules don't stop a version tag on a commit whose tests fail. Such a tag here doesn't publish a release, but Dependabot can still offer it to other repositories. Tag only a commit that passed its tests on `main`.
