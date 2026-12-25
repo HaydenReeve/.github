@@ -136,9 +136,9 @@ namespace App.Runner.Tests;
 public class TidyTests
 {
     [Fact]
-    public void Two_follows_one()
+    public void A_letter_is_one_character()
     {
-        Assert.Equal(2, 1 + 1);
+        Assert.Single("a");
     }
 }
 """
