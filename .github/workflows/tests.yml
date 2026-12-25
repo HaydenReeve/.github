@@ -71,6 +71,6 @@ jobs:
       - name: Check
         if: ${{ !cancelled() }}
         ## A pull request here can break the check itself, so this calls a released version of it.
-        uses: HaydenReeve/.github/actions/unit-tests@v0.5.0
+        uses: HaydenReeve/.github/actions/unit-tests@v0.7.0
         with:
           command: python3 -m unittest discover -s tests
