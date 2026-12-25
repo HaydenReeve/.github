@@ -8,7 +8,7 @@ import re
 import sys
 from collections import Counter, defaultdict
 from collections.abc import Callable
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from functools import cache
 from pathlib import Path
 from urllib.parse import quote, unquote
@@ -22,6 +22,7 @@ RED, GREEN, GREY = "cf222e", "1a7f37", "6e7781"
 # These keep the comment short and within GitHub's 65,536-character limit. The job log lists every finding.
 LIST_LIMIT = 10
 MESSAGE_LIMIT = 500
+PATH_LIMIT = 200
 # An empty comment stops a mention or an issue number, and a span stops maths.
 ESCAPES = {char: f"\\{char}" for char in "\\`*_[]~|"} | {
     "&": "&amp;", "<": "&lt;", ">": "&gt;", "@": "@<!-- -->", "#": "#<!-- -->", "$": "<span>$</span>"}
@@ -119,6 +120,8 @@ class Context:
     # The page of the workflow run.
     run: str
     sha: str
+    # The file names that more than one path in the comment ends in.
+    repeated: frozenset[str] = frozenset()
 
 
 # ---- Parsing --------------------------------------------------------------------------------------------------------
@@ -369,8 +372,24 @@ def badge(label: str, message: str, colour: str, link: str) -> str:
     return f"[![{label}: {message}]({image})]({link})"
 
 
+def file_name(path: str) -> str:
+    return path.rsplit("/", 1)[-1]
+
+
+def with_repeated(context: Context, verdict: Verdict) -> Context:
+    """Finds the file names that need their folder in the comment."""
+    change = verdict.change
+    listed = [*verdict.new, *blocking(verdict.old), *change.suppressions, *change.hidden]
+    counts = Counter(map(file_name, {item.path for item in listed} | set(change.outside)))
+    return replace(context, repeated=frozenset(name for name, count in counts.items() if count > 1))
+
+
 def link(path: str, line: int, context: Context) -> str:
-    name = f"<code>{text(path.rsplit('/', 1)[-1])}{f':{line}' if line else ''}</code>"
+    """Shows a file's name, or its path when another file in the comment has the same name."""
+    shown = text(path)
+    if file_name(path) not in context.repeated or len(shown) > PATH_LIMIT:
+        shown = text(file_name(path))
+    name = f"<code>{shown}{f':{line}' if line else ''}</code>"
     if not path or outside(path):
         return name if path else ""
     return f"[{name}]({context.blob}/{quote(path)}{f'#L{line}' if line else ''})"
@@ -528,6 +547,7 @@ def details(verdict: Verdict, context: Context, enforces: list[str]) -> list[str
 
 
 def markdown(verdict: Verdict, context: Context) -> str:
+    context = with_repeated(context, verdict)
     new, old, fixed = (blocking(findings) for findings in (verdict.known, verdict.old, verdict.fixed))
     uncompared = ("The base branch doesn't build, so the check couldn't compare these findings with it. They don't "
                   "block merging.")

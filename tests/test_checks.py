@@ -129,7 +129,7 @@ class CommentTests(ReportTests):
         self.check("unfinished", 1)
 
     def test_the_longest_comment_fits_the_limit_on_github(self):
-        line = "src/New.cs({0},1,{0},2): warning " + "X" * 40 + ": {0}" + "$" * 900 + "\n"
+        line = "$" * 90 + "{0}/New.cs({0},1,{0},2): warning " + "X" * 40 + ": {0}" + "$" * 900 + "\n"
         build = "".join(map(line.format, range(1, 31)))
         results = [{"ruleId": "R" * 40, "level": level, "message": {"text": f"{number}" + "$" * 900}}
                    for number in range(30) for level in ("warning", "note")]
@@ -141,10 +141,20 @@ class CommentTests(ReportTests):
             f"+#pragma warning disable {'$' * 900}{number} {reason}\n"
             for number in range(30) for reason in ("", "// A reason in words " + "$" * 900)), newline="\n")
         for name, separator in (("head/outside", "\n"), ("checks", "\0")):
-            (self.pull.out / name).write_text("".join("$" * 200 + f"{number}{separator}" for number in range(30)))
+            (self.pull.out / name).write_text("".join(
+                "$" * 200 + f"{number}/A.csproj{separator}" for number in range(30)))
         self.assertEqual(self.report(), 1)
         self.assertIn("20 more in the job log", self.pull.comment)
         self.assertLess(len(self.pull.comment), 65_536)
+
+    def test_a_repeated_name_shows_its_path(self):
+        self.write("base", {})
+        self.write("head", {}, "".join(f"{path}(1,1): warning X1: A fault\n" for path in (
+            "/sdk/8/X.targets", "/sdk/9/X.targets", "A.cs", "src/A.cs", "src/B.cs")))
+        self.assertEqual(self.report(), 1)
+        # The first two aren't in the repository, so they have no link.
+        self.assertEqual(re.findall(r"- \[?<code>(.*?)</code>", self.pull.comment),
+                         ["/sdk/8/X.targets:1", "/sdk/9/X.targets:1", "A.cs:1", "src/A.cs:1", "B.cs:1"])
 
     def test_tool_text_stays_text(self):
         """A code snippet could otherwise mention a stranger or break the layout."""
