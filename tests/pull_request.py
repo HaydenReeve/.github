@@ -16,21 +16,36 @@ class PullRequest:
         self.repository, self.out, self.output = folder / "repository", folder / action, folder / "output"
         action = ROOT / "actions" / action
         # Each step's script, by the step's name.
-        self.steps = {name: re.sub("^ {8}", "", script, flags=re.MULTILINE) for name, script in re.findall(
-            r"^    - name: (.+)\n(?:(?!    - name: ).*\n)*?      run: (?:\|\n)?((?: {8}.*\n|\n)+|.+\n)",
-            (action / "action.yml").read_text(encoding="utf-8"), re.MULTILINE)}
+        self.steps = {
+            name: re.sub("^ {8}", "", script, flags=re.MULTILINE)
+            for name, script in re.findall(
+                r"^    - name: (.+)\n(?:(?!    - name: ).*\n)*?      run: (?:\|\n)?((?: {8}.*\n|\n)+|.+\n)",
+                (action / "action.yml").read_text(encoding="utf-8"),
+                re.MULTILINE,
+            )
+        }
         self.repository.mkdir()
         self.out.mkdir()
         path = os.pathsep.join(filter(None, (str(tools or ""), os.environ["PATH"])))
-        self.env = {**os.environ, "PATH": path, "RUNNER_TEMP": folder.as_posix(),
-                    "GITHUB_ACTION_PATH": action.as_posix(), "GITHUB_OUTPUT": self.output.as_posix(),
-                    "GITHUB_STEP_SUMMARY": (folder / "summary.md").as_posix(), "GITHUB_SHA": "abcdef1234567",
-                    "GITHUB_SERVER_URL": "https://github.com", "GITHUB_REPOSITORY": "o/r", "GITHUB_RUN_ID": "1", **env}
+        self.env = {
+            **os.environ,
+            "PATH": path,
+            "RUNNER_TEMP": folder.as_posix(),
+            "GITHUB_ACTION_PATH": action.as_posix(),
+            "GITHUB_OUTPUT": self.output.as_posix(),
+            "GITHUB_STEP_SUMMARY": (folder / "summary.md").as_posix(),
+            "GITHUB_SHA": "abcdef1234567",
+            "GITHUB_SERVER_URL": "https://github.com",
+            "GITHUB_REPOSITORY": "o/r",
+            "GITHUB_RUN_ID": "1",
+            **env,
+        }
 
     def git(self, *command):
         options = "-c", "user.name=a", "-c", "user.email=a", "-c", "core.autocrlf=false", "-c", "core.longpaths=true"
-        return subprocess.run(["git", *options, *command], cwd=self.repository, check=True, capture_output=True,
-                              encoding="utf-8").stdout.strip()
+        return subprocess.run(
+            ["git", *options, *command], cwd=self.repository, check=True, capture_output=True, encoding="utf-8"
+        ).stdout.strip()
 
     def merge(self, base, head):
         """Leaves the repository on a merge commit that turns one set of files into the other."""
@@ -53,8 +68,15 @@ class PullRequest:
         for step in steps:
             # A Windows PC can have no `python3`.
             script = self.steps[step].replace("python3 ", f'"{Path(sys.executable).as_posix()}" ')
-            done = subprocess.run([shutil.which("bash"), "-e", "-o", "pipefail", "-c", script], cwd=self.repository,
-                                  env=self.env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, encoding="utf-8")
+            done = subprocess.run(
+                [shutil.which("bash"), "-e", "-o", "pipefail", "-c", script],
+                check=False,
+                cwd=self.repository,
+                env=self.env,
+                stdout=subprocess.PIPE,
+                stderr=subprocess.STDOUT,
+                encoding="utf-8",
+            )
             log += done.stdout
         return done.returncode, log
 

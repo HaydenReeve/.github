@@ -12,7 +12,7 @@ from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).parents[1] / "src"))
 
-import rulesets  # noqa: E402
+import rulesets
 
 OWNER, ACTIONS = "HaydenReeve", 15368
 ADMINS = {"actor_id": 5, "actor_type": "RepositoryRole"}
@@ -20,46 +20,94 @@ VERSIONS = "refs/tags/v[0-9]*.[0-9]*.[0-9]*"
 
 
 def ruleset(name, target, include, exclude, rules):
-    return {"name": name, "target": target, "source_type": "Repository", "enforcement": "active",
-            "conditions": {"ref_name": {"exclude": exclude, "include": include}}, "bypass_actors": [],
-            "rules": rules}
+    return {
+        "name": name,
+        "target": target,
+        "source_type": "Repository",
+        "enforcement": "active",
+        "conditions": {"ref_name": {"exclude": exclude, "include": include}},
+        "bypass_actors": [],
+        "rules": rules,
+    }
 
 
 def main_ruleset(*checks):
-    return ruleset("Main", "branch", ["~DEFAULT_BRANCH"], [], [
-        {"type": "deletion"}, {"type": "non_fast_forward"},
-        {"type": "pull_request", "parameters": {
-            "required_approving_review_count": 0, "dismiss_stale_reviews_on_push": False, "required_reviewers": [],
-            "require_code_owner_review": False, "require_last_push_approval": False,
-            "required_review_thread_resolution": True, "require_extra_approval_for_unattributed_changes": True,
-            "allowed_merge_methods": ["squash"]}},
-        {"type": "required_status_checks", "parameters": {
-            "strict_required_status_checks_policy": False, "do_not_enforce_on_create": False,
-            "required_status_checks": [{"context": name, "integration_id": ACTIONS} for name in checks]}}])
+    return ruleset(
+        "Main",
+        "branch",
+        ["~DEFAULT_BRANCH"],
+        [],
+        [
+            {"type": "deletion"},
+            {"type": "non_fast_forward"},
+            {
+                "type": "pull_request",
+                "parameters": {
+                    "required_approving_review_count": 0,
+                    "dismiss_stale_reviews_on_push": False,
+                    "required_reviewers": [],
+                    "require_code_owner_review": False,
+                    "require_last_push_approval": False,
+                    "required_review_thread_resolution": True,
+                    "require_extra_approval_for_unattributed_changes": True,
+                    "allowed_merge_methods": ["squash"],
+                },
+            },
+            {
+                "type": "required_status_checks",
+                "parameters": {
+                    "strict_required_status_checks_policy": False,
+                    "do_not_enforce_on_create": False,
+                    "required_status_checks": [{"context": name, "integration_id": ACTIONS} for name in checks],
+                },
+            },
+        ],
+    )
 
 
 def good_repository(*checks):
     """A repository in GitHub's own words, with every approved rule."""
     return {
-        "visibility": "PUBLIC", "isArchived": False, "isFork": False,
+        "visibility": "PUBLIC",
+        "isArchived": False,
+        "isFork": False,
         "rulesets": [
-            ruleset("Conventional Names", "branch", ["~ALL"], [
-                f"refs/heads/{OWNER.lower()}/**/*", "refs/heads/release/*", "refs/heads/dependabot/**/*"],
-                    [{"type": "creation"}]),
+            ruleset(
+                "Conventional Names",
+                "branch",
+                ["~ALL"],
+                [f"refs/heads/{OWNER.lower()}/**/*", "refs/heads/release/*", "refs/heads/dependabot/**/*"],
+                [{"type": "creation"}],
+            ),
             ruleset("Conventional Tag Names", "tag", ["~ALL"], [VERSIONS], [{"type": "creation"}]),
             main_ruleset(*(checks or ["Unit tests", "Leak guard"])),
-            ruleset("Version Tags", "tag", [VERSIONS], [], [{"type": "deletion"}, {"type": "update"}])],
+            ruleset("Version Tags", "tag", [VERSIONS], [], [{"type": "deletion"}, {"type": "update"}]),
+        ],
         "settings": {
-            "": {"has_wiki": True, "allow_squash_merge": True, "allow_merge_commit": False, "allow_rebase_merge": False,
-                 "allow_auto_merge": True, "allow_update_branch": True, "delete_branch_on_merge": True,
-                 "squash_merge_commit_title": "PR_TITLE", "squash_merge_commit_message": "PR_BODY",
-                 "security_and_analysis": {"secret_scanning": {"status": "enabled"},
-                                           "secret_scanning_push_protection": {"status": "enabled"}}},
-            "actions/permissions/workflow": {"default_workflow_permissions": "read",
-                                             "can_approve_pull_request_reviews": False},
+            "": {
+                "has_wiki": True,
+                "allow_squash_merge": True,
+                "allow_merge_commit": False,
+                "allow_rebase_merge": False,
+                "allow_auto_merge": True,
+                "allow_update_branch": True,
+                "delete_branch_on_merge": True,
+                "squash_merge_commit_title": "PR_TITLE",
+                "squash_merge_commit_message": "PR_BODY",
+                "security_and_analysis": {
+                    "secret_scanning": {"status": "enabled"},
+                    "secret_scanning_push_protection": {"status": "enabled"},
+                },
+            },
+            "actions/permissions/workflow": {
+                "default_workflow_permissions": "read",
+                "can_approve_pull_request_reviews": False,
+            },
             "vulnerability-alerts": {"enabled": True},
             "automated-security-fixes": {"enabled": True, "paused": False},
-            "private-vulnerability-reporting": {"enabled": True}}}
+            "private-vulnerability-reporting": {"enabled": True},
+        },
+    }
 
 
 class GitHub:
@@ -72,8 +120,12 @@ class GitHub:
     def __call__(self, command, input=None, **_):
         if command[1:3] == ["repo", "list"]:
             shown = "visibility", "isArchived", "isFork"
-            return self.answer([{"name": name, **{key: repository[key] for key in shown}}
-                                for name, repository in self.repositories.items()])
+            return self.answer(
+                [
+                    {"name": name, **{key: repository[key] for key in shown}}
+                    for name, repository in self.repositories.items()
+                ]
+            )
         _, _, address, _, method, *_ = command
         name, _, path = address.removeprefix(f"repos/{OWNER}/").partition("/")
         repository, path = self.repositories[name], path.partition("?")[0]
@@ -94,8 +146,11 @@ class GitHub:
             return self.answer(None) if on else CompletedProcess(command, 1, "", "gh: Not Found (HTTP 404)")
         if kind != "rulesets":
             return self.answer(repository["settings"][path])
-        return self.answer(repository["rulesets"][int(number)] if number else [
-            {"id": place, "name": found["name"]} for place, found in enumerate(repository["rulesets"])])
+        return self.answer(
+            repository["rulesets"][int(number)]
+            if number
+            else [{"id": place, "name": found["name"]} for place, found in enumerate(repository["rulesets"])]
+        )
 
     def write(self, repository, path, body):
         kind, _, number = path.partition("/")
@@ -170,17 +225,18 @@ class RulesetTests(unittest.TestCase):
             example["settings"]["vulnerability-alerts"]["enabled"] = False
 
         for drift, line in (
-                (bypass_main, "Main: has a bypass for admins, and shouldn't"),
-                (dismiss_approvals, "Main: dismiss_stale_reviews_on_push is true, and should be false"),
-                (allow_force_push, "Main: lacks the rule `non_fast_forward`"),
-                (accept_a_faked_check, 'Main: the required check `Unit tests` is "from anyone"'),
-                (turn_off_main, 'Main: enforcement is "disabled", and should be "active"'),
-                (delete_version_tags, "Version Tags: the whole ruleset is missing"),
-                (allow_any_branch_name, "Conventional Names: the list of names to exclude is"),
-                (allow_merge_commits, "settings: allow_merge_commit is true, and should be false"),
-                (stop_push_protection, 'secret_scanning_push_protection.status is "disabled", and should be "enabled"'),
-                (let_workflows_write, 'default_workflow_permissions is "write", and should be "read"'),
-                (stop_alerts, "vulnerability-alerts: enabled is false, and should be true")):
+            (bypass_main, "Main: has a bypass for admins, and shouldn't"),
+            (dismiss_approvals, "Main: dismiss_stale_reviews_on_push is true, and should be false"),
+            (allow_force_push, "Main: lacks the rule `non_fast_forward`"),
+            (accept_a_faked_check, 'Main: the required check `Unit tests` is "from anyone"'),
+            (turn_off_main, 'Main: enforcement is "disabled", and should be "active"'),
+            (delete_version_tags, "Version Tags: the whole ruleset is missing"),
+            (allow_any_branch_name, "Conventional Names: the list of names to exclude is"),
+            (allow_merge_commits, "settings: allow_merge_commit is true, and should be false"),
+            (stop_push_protection, 'secret_scanning_push_protection.status is "disabled", and should be "enabled"'),
+            (let_workflows_write, 'default_workflow_permissions is "write", and should be "read"'),
+            (stop_alerts, "vulnerability-alerts: enabled is false, and should be true"),
+        ):
             with self.subTest(drift.__name__):
                 self.setUp()
                 drift(self.example)
@@ -213,7 +269,8 @@ class RulesetTests(unittest.TestCase):
         with self.assertRaises(SystemExit), redirect_stderr(StringIO()):
             self.run_script("--apply", "--remove-check", "Docs lint")
         code, report = self.run_script(
-            "example", "--apply", "--remove-check", "Docs lint", "--remove-check", "Leak guard")
+            "example", "--apply", "--remove-check", "Docs lint", "--remove-check", "Leak guard"
+        )
         self.assertEqual(code, 0, report)
         self.assertIn("has the required check `Docs lint`, and shouldn't", report)
         self.assertCountEqual(self.required(), ["Leak guard", "Unit tests"])
@@ -233,7 +290,8 @@ class RulesetTests(unittest.TestCase):
         self.github.repositories |= {
             "secret": {**good_repository(), "visibility": "PRIVATE"},
             "old": {**good_repository(), "isArchived": True},
-            "fork": {**good_repository(), "isFork": True}}
+            "fork": {**good_repository(), "isFork": True},
+        }
         code, report = self.run_script("--apply")
         self.assertEqual((code, self.github.writes), (0, 0), report)
         self.assertIn("secret: private, so GitHub's free plan gives it no rulesets and no automatic merge", report)

@@ -47,15 +47,19 @@ class Printer(unittest.TestCase):
 
 # Short samples in the format that each runner prints for a failing suite, then the names that the comment shows.
 RUNNERS = {
-    "dotnet test": ("""
+    "dotnet test": (
+        """
         [xUnit.net 00:00:00.17]     Core.Tests.PolicyTests.IsBusy(phase: NotPlayPhase, expected: True) [FAIL]
           Failed Core.Tests.PolicyTests.IsBusy(phase: NotPlayPhase, expected: True) [< 1 ms]
           Error Message:
            Assert.Equal() Failure: Values differ
 
         Failed!  - Failed:     1, Passed:    99, Skipped:     0, Total:   100, Duration: 33 ms - Core.Tests.dll (net9.0)
-        """, ["Core.Tests.PolicyTests.IsBusy(phase: NotPlayPhase, expected: True)"]),
-    "vale test": ("""
+        """,
+        ["Core.Tests.PolicyTests.IsBusy(phase: NotPlayPhase, expected: True)"],
+    ),
+    "vale test": (
+        """
         ✗ a section that opens on a list has no lead \u2014 output does not contain "Plainsong.Tacet"
 
           from  src/Plainsong/Plainsong.test.yml
@@ -63,8 +67,11 @@ RUNNERS = {
             (no alerts)
 
           ERROR   1 file \u2014 79 passed, 1 failed
-        """, ['a section that opens on a list has no lead \u2014 output does not contain "Plainsong.Tacet"']),
-    "Playwright": ("""
+        """,
+        ['a section that opens on a list has no lead \u2014 output does not contain "Plainsong.Tacet"'],
+    ),
+    "Playwright": (
+        """
         Running 7 tests using 1 worker
         F······
 
@@ -75,8 +82,11 @@ RUNNERS = {
           1 failed
             tests/extension.test.mjs:12:1 › your pull requests come first ───────────────
           6 passed (34.7s)
-        """, ["tests/extension.test.mjs:12:1 › your pull requests come first"]),
-    "unittest": ("""
+        """,
+        ["tests/extension.test.mjs:12:1 › your pull requests come first"],
+    ),
+    "unittest": (
+        """
         FAIL: test_rounds (test_till.Till.test_rounds) [AUD]
         FAIL: test_rounds (test_till.Till.test_rounds) [JPY] (total=5)
         ERROR: test_prints (test_till.Till.test_prints)
@@ -84,13 +94,21 @@ RUNNERS = {
         Ran 2 tests in 0.001s
 
         FAILED (failures=2, errors=1)
-        """, ["test_till.Till.test_rounds [AUD]", "test_till.Till.test_rounds [JPY] (total=5)",
-              "test_till.Till.test_prints"]),
-    "tests/run.ps1": ("""
+        """,
+        [
+            "test_till.Till.test_rounds [AUD]",
+            "test_till.Till.test_rounds [JPY] (total=5)",
+            "test_till.Till.test_prints",
+        ],
+    ),
+    "tests/run.ps1": (
+        """
           FAIL tests/mod_test.cpp:90: !Tapped()
         FAIL PlainTapSummonsAndMasksStart
         pass HeldKeyRepeatsKeepTheTap
-        """, ["PlainTapSummonsAndMasksStart"]),
+        """,
+        ["PlainTapSummonsAndMasksStart"],
+    ),
 }
 # How each runner reports a suite that passes, and the number of tests that passed. The skips are made up.
 PASSES = {
@@ -107,8 +125,15 @@ class UnitTestsAction(unittest.TestCase):
     def check(self, command, head, base=PASSING, event="pull_request", setup_failed=False, limit="600"):
         """Gives whether the check passes and its comment, or `None` when it didn't run the tests."""
         with tempfile.TemporaryDirectory() as folder:
-            pull = PullRequest(Path(folder), "unit-tests", COMMAND=command, LIMIT=limit, PYTHON=PYTHON,
-                               SHA="abcdef1234567", GITHUB_EVENT_NAME=event)
+            pull = PullRequest(
+                Path(folder),
+                "unit-tests",
+                COMMAND=command,
+                LIMIT=limit,
+                PYTHON=PYTHON,
+                SHA="abcdef1234567",
+                GITHUB_EVENT_NAME=event,
+            )
             pull.merge(base, head)
             if event == "push":
                 pull.git("switch", "-q", "--detach", "HEAD^2")
@@ -136,8 +161,9 @@ class UnitTestsAction(unittest.TestCase):
         passes, comment = self.check(UNITTEST, FAILING | {"till.py": ""}, base=FAILING)
         self.assertFalse(passes)
         self.assert_title("❌ Unit tests fail: 1 to fix", comment)
-        self.assertIn("\n- ❌ <code>test_till.Till.test_a_discount_never_goes_below_zero</code>\n",
-                      comment.replace("\\", ""))
+        self.assertIn(
+            "\n- ❌ <code>test_till.Till.test_a_discount_never_goes_below_zero</code>\n", comment.replace("\\", "")
+        )
         self.assertNotIn("empty", comment)
         self.assertIn("AssertionError: -5 != 0", comment)
 
@@ -153,8 +179,13 @@ class UnitTestsAction(unittest.TestCase):
             with self.subTest(runner):
                 passes, comment = self.prints(output, "exit 1")
                 self.assertFalse(passes)
-                self.assertEqual([re.sub(r"\\(.)", r"\1", name) for name in
-                                  re.findall("^- ❌ <code>(.+)</code>$", comment, re.MULTILINE)], names)
+                self.assertEqual(
+                    [
+                        re.sub(r"\\(.)", r"\1", name)
+                        for name in re.findall("^- ❌ <code>(.+)</code>$", comment, re.MULTILINE)
+                    ],
+                    names,
+                )
 
     def test_a_failing_test_blocks_even_when_the_command_succeeds(self):
         passes, comment = self.prints(RUNNERS["dotnet test"][0], "exit 0")
@@ -174,10 +205,14 @@ class UnitTestsAction(unittest.TestCase):
         self.assert_title("✅ Unit tests pass: 1 test", comment)
 
     def test_a_run_that_finds_no_test_blocks(self):
-        for output in ("", "Ran 0 tests in 0.000s\n\nOK\n", "Ran 2 tests in 0.000s\n\nOK (skipped=2)\n",
-                       f"...s\n{'-' * 70}\nRan 1 test in 0.000s\n\nOK (skipped=1)\n",
-                       "Skipped! - Failed:     0, Passed:     0, Skipped:     5, Total:     5, Duration: 3 ms\n",
-                       "No test is available in A.dll.\n"):
+        for output in (
+            "",
+            "Ran 0 tests in 0.000s\n\nOK\n",
+            "Ran 2 tests in 0.000s\n\nOK (skipped=2)\n",
+            f"...s\n{'-' * 70}\nRan 1 test in 0.000s\n\nOK (skipped=1)\n",
+            "Skipped! - Failed:     0, Passed:     0, Skipped:     5, Total:     5, Duration: 3 ms\n",
+            "No test is available in A.dll.\n",
+        ):
             with self.subTest(output):
                 passes, comment = self.prints(output)
                 self.assertFalse(passes)
@@ -212,8 +247,10 @@ class UnitTestsAction(unittest.TestCase):
 
     def test_printed_text_stays_text(self):
         """A test can print a mention, the end of a code block, or a command for the runner."""
-        passes, comment = self.prints("FAIL: test_@someone (tests.T.test)\n@someone\n````\n@someone\n::error::Fake\n"
-                                      "\x1b[31mred\x1b[0m\0", "exit 1")
+        passes, comment = self.prints(
+            "FAIL: test_@someone (tests.T.test)\n@someone\n````\n@someone\n::error::Fake\n\x1b[31mred\x1b[0m\0",
+            "exit 1",
+        )
         self.assertFalse(passes)
         marker = re.match("::stop-commands::(.+)\n", self.log)[1]
         self.assertTrue(self.log.endswith(f"\n::{marker}::\n"), self.log)
