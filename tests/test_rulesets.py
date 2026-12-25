@@ -19,9 +19,9 @@ ADMINS = {"actor_id": 5, "actor_type": "RepositoryRole"}
 VERSIONS = "refs/tags/v[0-9]*.[0-9]*.[0-9]*"
 
 
-def ruleset(name, target, include, exclude, rules, bypass=()):
+def ruleset(name, target, include, exclude, rules):
     return {"name": name, "target": target, "source_type": "Repository", "enforcement": "active",
-            "conditions": {"ref_name": {"exclude": exclude, "include": include}}, "bypass_actors": list(bypass),
+            "conditions": {"ref_name": {"exclude": exclude, "include": include}}, "bypass_actors": [],
             "rules": rules}
 
 
@@ -48,8 +48,7 @@ def good_repository(*checks):
                     [{"type": "creation"}]),
             ruleset("Conventional Tag Names", "tag", ["~ALL"], [VERSIONS], [{"type": "creation"}]),
             main_ruleset(*(checks or ["Unit tests", "Leak guard"])),
-            ruleset("Version Tags", "tag", [VERSIONS], [], [{"type": "deletion"}, {"type": "update"}],
-                    [{**ADMINS, "bypass_mode": "always"}])],
+            ruleset("Version Tags", "tag", [VERSIONS], [], [{"type": "deletion"}, {"type": "update"}])],
         "settings": {
             "": {"has_wiki": True, "allow_squash_merge": True, "allow_merge_commit": False, "allow_rebase_merge": False,
                  "allow_auto_merge": True, "allow_update_branch": True, "delete_branch_on_merge": True,
@@ -222,7 +221,7 @@ class RulesetTests(unittest.TestCase):
     def test_a_check_on_a_ruleset_that_should_have_none_goes_only_when_told(self):
         self.example["settings"][""]["allow_merge_commit"] = True
         versions, gate = self.ruleset("Version Tags"), main_ruleset("Tag gate")["rules"][-1]
-        versions["bypass_actors"], versions["rules"] = [], [*versions["rules"], gate]
+        versions["rules"] = [*versions["rules"], gate]
         code, report = self.run_script("--apply")
         self.assertEqual((code, self.required("Version Tags")), (1, ["Tag gate"]), report)
         self.assertIn("Version Tags: requires `Tag gate`", report)

@@ -213,7 +213,7 @@ It needs Python 3.11 or later, and the [GitHub CLI](https://cli.github.com) with
 - `rulesets/rules.json` holds the rulesets, the merge settings, and the security settings. The main branch requires the `Leak guard` check everywhere. In a branch name, `{owner}` stands for the owner's handle in lowercase.
 - `rulesets/repositories.json` lists each public repository with the other checks it requires. A repository can also ask for these:
   - `"release_branches": true` protects `release/*` branches with the rules of the main branch.
-  - `"tested_tags": ["Unit tests"]` adds the Tested Tags ruleset. It has no bypass, and tells GitHub to refuse a version tag until the checks in this list pass on its commit. List only checks that run on pushes to `main`, or GitHub refuses every version tag there. `Prose quality` and `Leak guard` run only on pull requests. `.github` uses it, because the other repositories take its version tags straight away.
+  - `"tested_tags": ["Unit tests"]` adds the Tested Tags ruleset. It tells GitHub to refuse a version tag until the checks in this list pass on its commit. List only checks that run on pushes to `main`, or GitHub refuses every version tag there. `Prose quality` and `Leak guard` run only on pull requests. `.github` uses it, because the other repositories take its version tags straight away.
 
 ### Apply the rules
 
@@ -237,7 +237,6 @@ The rules can't stop everything, and the command reports only what it reads.
 - A pull request runs its own copy of the workflows. It can edit the job behind a required check so that the job always passes, and only the diff shows it.
 - The command doesn't read workflows. A new test job can't block a pull request until you list its check in `repositories.json` and apply the rules.
 - An admin can still change a ruleset or turn it off. The report shows that only when somebody runs it.
-- An admin can still move or delete a version tag.
 - GitHub accepts a tag such as `v1.2.3.4`, because its patterns can't match a version exactly.
 - Without Tested Tags, a version tag can go on a commit whose tests fail.
 - Tested Tags reads the results on the commit, and doesn't check that the commit is on `main`.
@@ -396,7 +395,7 @@ vale sync
 vale test styles/House config.test.yml
 ```
 
-A version tag such as `v1.2.3` publishes `House.zip` only after the unit tests and the `House` tests pass on its commit. A pre-release tag publishes nothing. Other repositories receive the tag itself, so read the Limits under [Repository rules](#repository-rules) before you tag.
+A version tag such as `v1.2.3` publishes `House.zip` only after the unit tests and the `House` tests pass on its commit. A pre-release tag publishes nothing. No one can bypass the rule against moving or deleting a version tag, so fix a bad release by publishing the next version. Other repositories receive the tag itself, so read the Limits under [Repository rules](#repository-rules) before you tag.
 
 The repository's leak guard blocks commits and pushes that contain personal or machine-specific data. See the [hooks README](.githooks/README.md) to set it up once in each clone.
 
