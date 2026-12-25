@@ -67,7 +67,7 @@ Copy these files from [`sts2-ludicrous-speed`](https://github.com/HaydenReeve/st
 
 - `.github/actions/code-quality/action.yml` calls the shared action and names its version. Set `solution` to the name of your solution file at the repository root, or remove it if the repository has no C#. GitHub's built-in token can't merge a change to a workflow file, so this separate file lets a Dependabot update merge itself.
 - `.github/workflows/code_quality.yml` runs that action on each pull request.
-- `.github/dependabot.yml` and `.github/workflows/merge_shared_updates.yml` update the version. Turn on **Allow auto-merge** in the repository's settings, and add a ruleset that requires the `Code quality` check. GitHub then merges an update only after the check passes.
+- `.github/dependabot.yml` and `.github/workflows/merge_shared_updates.yml` update the version. After you merge these files, add `Code quality` to the repository's `required_checks` in `rulesets/repositories.json`, and [apply the rules](#apply-the-rules). That also turns on auto-merge, and GitHub then merges an update only after the check passes.
 
 The linters don't need more setup.
 
@@ -133,6 +133,14 @@ The check can miss some problems, and it can block a pull request that you expec
 | A pull request that changes only Markdown outside a `tests` folder | Passes without running the tests, and has no comment |
 
 Each run posts one comment, and later runs update it. A push to a branch always runs the tests. Its report is only in the job summary, and so is the report of a pull request from a fork.
+
+### Write a test
+
+In every repository, a test names something that a user would notice, and gives a real input against an expected outcome.
+
+Aim for few, strong tests, and remove a test of mechanics once an outcome test covers it. Break the thing that a new test guards, and watch the test fail before you trust it.
+
+A mechanical test reads the code's private state or its inner steps. It fails after a harmless rewrite, and it can pass while the user's outcome is wrong.
 
 ### Use it
 
@@ -214,7 +222,7 @@ runs:
     - uses: HaydenReeve/.github/actions/leak-guard@<version>
 ```
 
-Copy [`.github/workflows/leak_guard.yml`](.github/workflows/leak_guard.yml) and change its last line to `uses: ./.github/actions/leak-guard`. Then add a ruleset that requires the `Leak guard` check.
+Copy [`.github/workflows/leak_guard.yml`](.github/workflows/leak_guard.yml) and change its last line to `uses: ./.github/actions/leak-guard`. After you merge it, add the repository and its other `required_checks` to `rulesets/repositories.json`, and [apply the rules](#apply-the-rules). They require `Leak guard` in every repository that the file lists.
 
 ### Limits
 
@@ -406,9 +414,7 @@ Put an identifier in backticks to exempt it, such as `` `color` ``. That works i
 
 ## Development
 
-A test names something that a user would notice, and gives a real input against an expected outcome.
-
-Aim for few, strong tests, and remove a test of mechanics once an outcome test covers it. Break the thing that a new test guards, and watch the test fail before you trust it.
+Write each test as [Write a test](#write-a-test) describes.
 
 Run the tests from the repository root, in Git Bash on Windows. They need Git 2.41 or later, [gitleaks](https://github.com/gitleaks/gitleaks), PowerShell 7, Python 3.11 or later, and the .NET 10 SDK. They also need the versions of Ruff, Biome, and PSScriptAnalyzer that [Code quality](#code-quality) lists, with `ruff` and `biome` on the path. A missing tool fails a test.
 
