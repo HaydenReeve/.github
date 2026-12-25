@@ -222,7 +222,7 @@ runs:
     - uses: HaydenReeve/.github/actions/leak-guard@<version>
 ```
 
-Copy [`.github/workflows/leak_guard.yml`](.github/workflows/leak_guard.yml) and change its last line to `uses: ./.github/actions/leak-guard`. After you merge it, add the repository to `rulesets/repositories.json`, and [apply the rules](#apply-the-rules). They require `Leak guard` in every repository that the file lists.
+Copy [`.github/workflows/leak_guard.yml`](.github/workflows/leak_guard.yml) and change its last line to `uses: ./.github/actions/leak-guard`. After you merge it, add the repository and its other `required_checks` to `rulesets/repositories.json`, and [apply the rules](#apply-the-rules). They require `Leak guard` in every repository that the file lists.
 
 ### Limits
 

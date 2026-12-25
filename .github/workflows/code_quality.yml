@@ -9,7 +9,7 @@ permissions:
   contents: read
   pull-requests: write
 
-## A newer push cancels the older run. The newest run then writes the comment.
+## A newer run cancels the older one, and writes the comment.
 concurrency:
   group: code-quality-${{ github.event.pull_request.number }}
   cancel-in-progress: true
