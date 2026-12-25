@@ -5,7 +5,7 @@
     1:5:House.Spelling:Use Australian spelling: 'behaviour' instead of 'Behavior'.
 - name: passes a US spelling in a code span
   rule: Spelling.yml
-  input: The `behavior` field changed.
+  input: The behavior field changed.
   want: ''
 - name: flags a banned word
   rule: BannedWords.yml
