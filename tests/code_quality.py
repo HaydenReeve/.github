@@ -228,6 +228,66 @@ public static class Faults
     }
 }
 """
+# Cleanup sorts these fields by name, and each one then reads the other one's value.
+ORDER = """using System.IO;
+
+namespace App;
+
+internal sealed class SaveHeader(BinaryReader reader)
+{
+    private readonly int floor = reader.ReadInt32();
+    private readonly int version = reader.ReadInt32();
+
+    public override string ToString()
+    {
+        return $"version {version}, floor {floor}";
+    }
+}
+"""
+# Each fix for that, which must pass every other rule too.
+ORDERED = """using System;
+using System.IO;
+
+using JetBrains.Annotations;
+
+namespace App
+{
+    internal sealed class SaveHeader
+    {
+        private readonly int floor;
+        private readonly int version;
+
+        public SaveHeader(BinaryReader reader)
+        {
+            version = reader.ReadInt32();
+            floor = reader.ReadInt32();
+        }
+
+        public override string ToString()
+        {
+            return $"version {version}, floor {floor}";
+        }
+    }
+
+    [NoReorder]
+    internal sealed class MarkedHeader(BinaryReader reader)
+    {
+        private readonly int version = reader.ReadInt32();
+        private readonly int floor = reader.ReadInt32();
+
+        public override string ToString()
+        {
+            return $"version {version}, floor {floor}";
+        }
+    }
+}
+
+namespace JetBrains.Annotations
+{
+    [AttributeUsage(AttributeTargets.Class)]
+    internal sealed class NoReorderAttribute : Attribute;
+}
+"""
 # Only cleanup finds these faults. The shared profile formats code that `#if` leaves out, which the tool's own profile
 # doesn't, and the shared rules write the type in place of `var`.
 UNTIDY = """namespace App;
@@ -264,7 +324,8 @@ BASE = {"App.sln": SOLUTION, "src/App/App.csproj": PROJECT, "src/App/Old.cs": OL
         "src/App/.editorconfig": OWN_RULES, "tests/App.Tests/App.Tests.csproj": TEST_PROJECT,
         "tests/App.Runner.Tests/App.Runner.Tests.csproj": RUNNER_PROJECT}
 CLEAN = {**BASE, "src/App/Old.cs": OLD.replace("return  name", "return name"), "src/App/Tidy.cs": TIDY,
-         "src/App/data.xml": DATA, "tests/App.Tests/TidyTests.cs": TESTS,
+         "src/App/SaveHeader.cs": ORDERED, "src/App/data.xml": DATA, "tests/App.Tests/TidyTests.cs": TESTS,
          "tests/App.Runner.Tests/TidyTests.cs": RUNNER_TESTS}
 FAULTY = {**BASE, "src/App/Old.cs": SWAPPED, "src/App/Faults.cs": FAULTS, "src/App/Untidy.cs": UNTIDY,
-          "src/Outside/Outside.csproj": OUTSIDE, ".github/workflows/code_quality.yml": "on: workflow_dispatch\n"}
+          "src/App/SaveHeader.cs": ORDER, "src/Outside/Outside.csproj": OUTSIDE,
+          ".github/workflows/code_quality.yml": "on: workflow_dispatch\n"}

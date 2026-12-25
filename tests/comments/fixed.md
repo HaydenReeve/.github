@@ -1,8 +1,8 @@
-## ✅ Code quality passes: 19 fixed
+## ✅ Code quality passes: 20 fixed
 
-[![errors: 0](https://img.shields.io/badge/errors-0-6e7781?labelColor=30363d&style=flat)](https://github.com/o/r/actions/runs/1) [![warnings: 0 −19](https://img.shields.io/badge/warnings-0%20%E2%88%9219-1a7f37?labelColor=30363d&style=flat)](https://github.com/o/r/actions/runs/1) [![suggestions: 0 −19](https://img.shields.io/badge/suggestions-0%20%E2%88%9219-1a7f37?labelColor=30363d&style=flat)](https://github.com/o/r/actions/runs/1)
+[![errors: 0](https://img.shields.io/badge/errors-0-6e7781?labelColor=30363d&style=flat)](https://github.com/o/r/actions/runs/1) [![warnings: 0 −20](https://img.shields.io/badge/warnings-0%20%E2%88%9220-1a7f37?labelColor=30363d&style=flat)](https://github.com/o/r/actions/runs/1) [![suggestions: 0 −20](https://img.shields.io/badge/suggestions-0%20%E2%88%9220-1a7f37?labelColor=30363d&style=flat)](https://github.com/o/r/actions/runs/1)
 
-This pull request clears 19 findings. Nice work.
+This pull request clears 20 findings. Nice work.
 
 ### Details
 

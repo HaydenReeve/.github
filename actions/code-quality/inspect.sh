@@ -54,14 +54,20 @@ cp "$rules/Solution.sln.DotSettings" "$SOLUTION.DotSettings"
 
 dotnet tool restore
 
+## This commit's own SDK builds the analyser, because an older compiler can't load an analyser built for a newer one.
+analyser="$out/initialiser-order"
+dotnet build "$action/initialiser-order/InitialiserOrder.csproj" --output "$analyser" --verbosity=quiet \
+  "-p:BaseIntermediateOutputPath=$analyser/obj/"
+
 ## The quiet log records only warnings and errors. The end location gives each finding its flagged text. A project can
 ## turn its warnings into errors, and an old warning would then stop the build. A project can also turn off its
 ## analysers or its documentation file. The check turns both on, because the rules need them. Inspection uses the
 ## documentation file too, so it agrees with the compiler on XML comments.
-documentation="GenerateDocumentationFile=true;CustomAfterMicrosoftCommonTargets=$action/documentation.targets"
+documentation="GenerateDocumentationFile=true;CustomAfterMicrosoftCommonTargets=$action/shared.targets"
 dotnet build "$SOLUTION" -p:RestoreLockedMode=true -p:ErrorEndLocation=true \
   -p:TreatWarningsAsErrors=false -p:WarningsAsErrors= \
   -p:EnableNETAnalyzers=true -p:EnforceCodeStyleInBuild=true "-p:$documentation" \
+  "-p:InitialiserOrder=$analyser/InitialiserOrder.dll" \
   "-flp:LogFile=$out/build.log;Verbosity=quiet"
 
 ## The disabled settings layers keep a machine's global ReSharper settings out of the result.
