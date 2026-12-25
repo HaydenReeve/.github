@@ -14,7 +14,8 @@ rules="$action/rules"
 out="$RUNNER_TEMP/code-quality/$side"
 
 mkdir -p "$out"
-git worktree add --detach "$out/tree" "$commit"
+## The linters can have made the folder already.
+[ -d "$out/tree" ] || git worktree add --detach "$out/tree" "$commit"
 cd "$out/tree"
 
 ## The pull request can add, rename, or convert the solution.

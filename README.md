@@ -4,17 +4,27 @@ This repository contains the shared checks and rules for `HaydenReeve` repositor
 
 ## Code quality
 
-`actions/code-quality` checks a .NET solution. It fails a pull request that introduces an error or a warning, and it never fails one for a finding that existed before.
+`actions/code-quality` checks C#, Python, JavaScript, TypeScript, and PowerShell. It fails a pull request that introduces an error or a warning, and it never fails one for a finding that existed before.
 
-It builds the solution, then runs two JetBrains tools: `jb inspectcode` finds code problems, and `jb cleanupcode` cleans up the code. It checks the pull request first, then the base branch. Both sides use the rules in `actions/code-quality/rules/`, so an update to the rules never blocks a pull request.
+These linters check the scripts, and each one also has a formatter:
 
-The tools don't read a project that the solution leaves out, and they don't report a rule that the code silences. The check fails for each project outside the solution, and for each new suppression without a written reason. A suppression is code that silences a rule, such as `#pragma warning disable` or `NoWarn`.
+| Linter | Files | Settings |
+| --- | --- | --- |
+| [Ruff](https://docs.astral.sh/ruff/) 0.17.8 | `.py` and `.pyi` | The default rules, with a line length of 120. Every finding is an error. |
+| [Biome](https://biomejs.dev) 2.6.12 | `.js`, `.mjs`, `.cjs`, `.ts`, `.mts`, `.cts`, `.jsx`, and `.tsx` | The recommended rules. The formatter uses 2 spaces, single quotes, and a line width of 120. |
+| [PSScriptAnalyzer](https://github.com/PowerShell/PSScriptAnalyzer) 1.25.0 | `.ps1`, `.psm1`, and `.psd1` | The default rules without `PSAvoidUsingWriteHost`, because a script can print for a person. |
+
+A linter runs only when a pull request changes one of its files, a workflow, or a file in `.github/actions/`. It then reads every file of its language. A script is untidy when its formatter would change it.
+
+For C#, the check builds the solution, then runs two JetBrains tools: `jb inspectcode` finds code problems, and `jb cleanupcode` cleans up the code. It checks the pull request first, then the base branch. Both sides use the rules in `actions/code-quality/rules/`, so an update to the rules never blocks a pull request.
+
+The tools don't read a project that the solution leaves out, and they don't report a rule that the code silences. The check fails for each project outside the solution, and for each new suppression without a written reason. A suppression is code that silences a rule, such as `#pragma warning disable`, `NoWarn`, `noqa`, or `biome-ignore`.
 
 Write the reason in at least three words, in a comment on the same line or directly above. An attribute such as `SuppressMessage` can hold the reason in its `Justification`.
 
 A `.cs` file is untidy when `jb cleanupcode` would change it. Each untidy file counts as one warning.
 
-These rules block a new finding in every project that doesn't already silence them:
+These C# rules block a new finding in every project that doesn't already silence them:
 
 - A public member needs an XML comment, and `<inheritdoc/>` counts as one. Test projects are exempt, because xunit needs its tests public and their names say what they prove.
 - .NET's security, reliability, and usage rules apply, such as the ones against MD5 and `throw new Exception`.
@@ -25,7 +35,7 @@ These rules block a new finding in every project that doesn't already silence th
 
 | Result | Outcome |
 | --- | --- |
-| A new error or warning from the compiler or from inspection | Fails, even when the pull request fixes another one |
+| A new error or warning from the compiler, inspection, or a linter | Fails, even when the pull request fixes another one |
 | A tidy file that becomes untidy, or a new file that is untidy | Fails, even when the pull request tidies another one |
 | Another formatting problem in a file that was already untidy | Passes |
 | A finding that is also on the base branch, even when its line moved or its file has a new name | Passes |
@@ -36,21 +46,32 @@ These rules block a new finding in every project that doesn't already silence th
 | A changed file in `.github/workflows/` or `.github/actions/` | Passes, and the comment names it |
 | A build that fails, or a tool that doesn't finish | Fails |
 | A base branch whose build doesn't finish, such as after a failed package download or a crash | Fails, and the comment asks you to run the job again |
-| A base branch that doesn't compile, whose only solution files are in folders, or whose `global.json` no installed .NET SDK satisfies | Passes when nothing else in this table fails. The comment lists the findings, which don't block. |
-| A base branch with no solution file | Every finding is new |
-| A pull request that changes no .NET file, workflow, or file in `.github/actions/` | Passes, with no comment |
+| A base branch that doesn't compile, whose only solution files are in folders, or whose `global.json` no installed .NET SDK satisfies | Passes when nothing else in this table fails. The comment lists the C# findings, which don't block. |
+| A base branch with no solution file | Every C# finding is new |
+| A pull request that changes no .NET file, script, workflow, or file in `.github/actions/` | Passes, with no comment |
 
 Each run posts one comment, and later runs update it. A pull request from a fork has its report in the job summary, because GitHub gives it a read-only token.
 
+### Tidy a file
+
+The comment gives one command for each language that has a newly untidy file. Run it at the root of the repository.
+
+- The Python command needs [uv](https://docs.astral.sh/uv/), and downloads Ruff.
+- The JavaScript command needs [Node.js](https://nodejs.org), and downloads Biome.
+- The PowerShell command runs in PowerShell 7. It needs the linter's module, which `Install-Module PSScriptAnalyzer -RequiredVersion 1.25.0` installs.
+- The C# commands need the .NET 10 SDK and the three files that [Use it](#use-it) describes.
+
 ### Use it
 
-Copy these files from [`sts2-ludicrous-speed`](https://github.com/HaydenReeve/sts2-ludicrous-speed). In the first one, set `solution` to the name of your solution file, which must be at the repository root.
+Copy these files from [`sts2-ludicrous-speed`](https://github.com/HaydenReeve/sts2-ludicrous-speed).
 
-- `.github/actions/code-quality/action.yml` calls the shared action and names its version. GitHub's built-in token can't merge a change to a workflow file, so this separate file lets a Dependabot update merge itself.
+- `.github/actions/code-quality/action.yml` calls the shared action and names its version. Set `solution` to the name of your solution file at the repository root, or remove it if the repository has no C#. GitHub's built-in token can't merge a change to a workflow file, so this separate file lets a Dependabot update merge itself.
 - `.github/workflows/code_quality.yml` runs that action on each pull request.
 - `.github/dependabot.yml` and `.github/workflows/merge_shared_updates.yml` update the version. Turn on **Allow auto-merge** in the repository's settings, and add a ruleset that requires the `Code quality` check. GitHub then merges an update only after the check passes.
 
-Copy the three files in `actions/code-quality/rules/` into your repository, as `.editorconfig`, `Example.sln.DotSettings`, and `.config/dotnet-tools.json`. Replace `Example.sln` with the name of your solution file. Rider and the cleanup commands in the comment read these copies. The check itself uses the shared files.
+The linters don't need more setup.
+
+For C#, copy the three files in `actions/code-quality/rules/` into your repository, as `.editorconfig`, `Example.sln.DotSettings`, and `.config/dotnet-tools.json`. Replace `Example.sln` with the name of your solution file. Rider and the cleanup commands in the comment read these copies. The check itself uses the shared files.
 
 Commit each project's `packages.lock.json` if it has one. The build restores in locked mode, so an out-of-date lock file fails it.
 
@@ -60,13 +81,13 @@ The check turns on the .NET analysers and the XML comment rules itself. To see t
 
 The check can miss some problems, and it can block a pull request that you expect to pass.
 
-- The check pairs compiler and inspection findings by file, rule, and flagged text, and it ignores line numbers. The flagged text is the code that the tool points at. A pull request can fix one finding and add another with the same rule and text in the same file. The check reads that as a moved line and passes it.
+- The check pairs findings by file, rule, and flagged text, and it ignores line numbers. The flagged text is the code that the tool points at. A pull request can fix one finding and add another with the same rule and text in the same file. The check reads that as a moved line and passes it.
 - When a pull request edits the flagged text of an old finding, the finding counts as new.
 - A finding that moves to another file counts as new, unless Git reads the move as a rename of the whole file.
 - The check reads a base branch as broken code when each build error comes from a mistake in the repository. Such an error is in a `.cs` file, or has a compiler, SDK, NuGet, or MSBuild code that reports a mistake of that kind. A base branch whose only solution files are in folders, or whose `global.json` no installed .NET SDK satisfies, also reads as broken code. Any other error counts as a build that didn't finish.
 - Some mistakes give an error like that on every run, such as a package source that no longer exists. The base branch then blocks its own repair. To merge it, an owner removes the required check from the Main ruleset in the repository's settings, merges, then [applies the rules](#apply-the-rules) again.
 - When a package source is down and NuGet reports only that a package doesn't exist, the base branch reads as broken code. New findings then pass, and the comment says that it couldn't compare them.
-- The check ignores a repository's own `.editorconfig`, `.globalconfig`, and `.DotSettings` files in every folder. It also turns off `TreatWarningsAsErrors` and `WarningsAsErrors`, so an old warning can't stop the build.
+- The check ignores a repository's own `.editorconfig`, `.globalconfig`, `.DotSettings`, `ruff.toml`, `pyproject.toml`, `biome.json`, and `PSScriptAnalyzerSettings.psd1` files in every folder. For C#, it also turns off `TreatWarningsAsErrors` and `WarningsAsErrors`, so an old warning can't stop the build.
 - It overrides `EnableNETAnalyzers`, `EnforceCodeStyleInBuild`, and `GenerateDocumentationFile`, whatever a project sets them to. It doesn't override `NoWarn`, `RunAnalyzers`, `AnalysisMode`, or `AnalysisLevel`. A new line that turns rules off with one of these needs a written reason. The rules stay off when that line is already on the base branch, and the comment doesn't list it.
 - The rules that .NET turns off by default stay off, such as `CA2000` for an object that is never disposed.
 - The check doesn't see an exception that escapes an `async void` method past a `catch` with a `when` filter, or from an `await` inside a `catch` or `finally`. It also misses one that a helper method or `ExceptionDispatchInfo` throws again, and any that escapes an `async` lambda on an event.
@@ -75,9 +96,12 @@ The check can miss some problems, and it can block a pull request that you expec
 - Rider and your own build don't show `HR0001`, because only the check loads it.
 - A project counts as a test project when `IsTestProject` or `IsTestingPlatformApplication` is `true`. `Microsoft.NET.Test.Sdk` sets the first and `Microsoft.Testing.Platform` the second. Any other project can set one to skip the rules for XML comments and unused results.
 - A pull request can weaken its own check, because GitHub runs the pull request's version of the workflow. The comment names each changed file in `.github/workflows/` and `.github/actions/`, but a changed workflow can also stop the comment. Read those files in the diff before you merge.
-- The check looks for suppressions in the added lines of `.cs`, `.csproj`, `.csproj.user`, `.props`, `.targets`, and `.rsp` files. It finds these:
-  - in code, `#pragma warning disable`, `#nullable disable`, `// ReSharper disable`, `// @formatter:off`, `<auto-generated>`, `SuppressMessage`, and `GeneratedCode`
-  - in the other files, `NoWarn`, `WarningsAsMessages`, `warnAsMessage`, `WarningLevel`, `CodeAnalysisRuleSet`, `NuGetAuditSuppress`, and a setting that turns off nullable checks, analysers, or the NuGet audit
+- The check looks for suppressions in the added lines of scripts, and of `.cs`, `.csproj`, `.csproj.user`, `.props`, `.targets`, and `.rsp` files. It finds these:
+  - in Python, `noqa`, `ruff: ignore`, `ruff: file-ignore`, `ruff: disable`, `fmt: off`, and `fmt: skip`
+  - in JavaScript, `biome-ignore`, `biome-ignore-all`, and `biome-ignore-start`
+  - in PowerShell, `SuppressMessageAttribute`
+  - in C#, `#pragma warning disable`, `#nullable disable`, `// ReSharper disable`, `// @formatter:off`, `<auto-generated>`, `SuppressMessage`, and `GeneratedCode`
+  - in the other .NET files, `NoWarn`, `WarningsAsMessages`, `warnAsMessage`, `WarningLevel`, `CodeAnalysisRuleSet`, `NuGetAuditSuppress`, and a setting that turns off nullable checks, analysers, or the NuGet audit
 - It misses other ways of silencing a rule, such as these:
   - a deleted `<Nullable>enable</Nullable>`
   - a rule added to a `NoWarn` list on a line of its own
@@ -85,6 +109,9 @@ The check can miss some problems, and it can block a pull request that you expec
   - code inside `#if`
   - a file that a project excludes
   - a file with a generated name such as `A.g.cs`
+- It also finds a suppression in a string, such as in a test of a linter. Build that string from two parts.
+- Biome doesn't read a file larger than 1 MiB or one in `node_modules`, and reports a finding for it. A pull request that adds one is blocked.
+- No formatter tidies a file that its linter can't read, such as one with a syntax error. The syntax error is a finding.
 - It doesn't notice when a pull request deletes the reason of an old suppression.
 - It counts the words of a reason, and can't tell a good one from a bad one. The comment lists each reason for you to judge.
 - A suppression that a pull request deletes and adds again in the same file passes, even when it moves to other code.
@@ -383,7 +410,7 @@ A test names something that a user would notice, and gives a real input against 
 
 Aim for few, strong tests, and remove a test of mechanics once an outcome test covers it. Break the thing that a new test guards, and watch the test fail before you trust it.
 
-Run the tests from the repository root, in Git Bash on Windows. They need Git 2.41 or later, [gitleaks](https://github.com/gitleaks/gitleaks), PowerShell 7, Python 3.11 or later, and the .NET 10 SDK. A missing tool fails a test.
+Run the tests from the repository root, in Git Bash on Windows. They need Git 2.41 or later, [gitleaks](https://github.com/gitleaks/gitleaks), PowerShell 7, Python 3.11 or later, and the .NET 10 SDK. They also need the versions of Ruff, Biome, and PSScriptAnalyzer that [Code quality](#code-quality) lists, with `ruff` and `biome` on the path. A missing tool fails a test.
 
 ```sh
 python -m unittest discover -s tests
@@ -407,18 +434,18 @@ The repository's leak guard blocks commits and pushes that contain personal or m
 
 These folders contain the shared checks, the rules they apply, and the tests.
 
-- `actions/code-quality/` holds the action, the script that runs the tools, and the .NET rules. Repositories call the action by this path, so it stays here.
+- `actions/code-quality/` holds the action, the script that runs the .NET tools, and the .NET rules. Repositories call the action by this path, so it stays here.
 - `actions/unit-tests/` holds the action that runs a repository's unit tests.
 - `actions/leak-guard/` holds the action that runs the leak guard on a pull request.
 - `actions/prose-quality/` holds the action that runs Vale on a pull request or an issue.
 - `rulesets/` holds the rules for every repository, and `src/rulesets.py` reports and applies them.
-- `src/` also holds a Python module for each check, which applies its gate and writes its comment.
+- `src/` also holds a Python module for each check, which applies its gate and writes its comment. `src/linters.py` downloads and runs the linters.
 - `tests/` holds the tests of the checks. `tests/comments/` holds the comments they expect, and `tests/recorded/` holds real output from the .NET tools.
 - `vale/House/` holds the Vale package. Its folder and the released zip are both named `House`.
 - `vale/tests/` holds the tests of the package.
 - `.githooks/` holds the leak guard's script, its credential rules, and the git hooks.
 - `.github/pull_request_template.md` is the outline for a new pull request. GitHub uses it in each `HaydenReeve` repository that doesn't have its own.
-- `.github/workflows/` holds the test workflows, the leak guard, prose quality, and issue prose workflows, and the release. A ruleset requires the `Unit tests` job by that name.
+- `.github/workflows/` holds the test workflows, the code quality, leak guard, prose quality, and issue prose workflows, and the release. A ruleset requires the `Unit tests` job by that name.
 
 ## Licence
 

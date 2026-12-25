@@ -1,0 +1,174 @@
+"""Runs the linters for Python, JavaScript, and PowerShell on both sides of a pull request.
+
+Usage: `linters.py scope` names the tools that the pull request needs, `linters.py install` downloads them, and
+`linters.py lint` leaves their results for `checks.py`. It works in `code-quality/` in the runner's temporary folder.
+"""
+
+import hashlib
+import os
+import shutil
+import subprocess
+import sys
+from pathlib import Path
+from urllib.parse import quote
+
+from checks import BIOME, FORMATTING, LINTERS, RUFF, SCRIPT_ANALYZER, needed, parse_inspection
+
+RUNNER = Path(os.environ["RUNNER_TEMP"])
+OUT, TOOLS = RUNNER / "code-quality", RUNNER / "linters"
+RUFF_BUILD = "ruff-x86_64-unknown-linux-gnu"
+# The repository, the tag, the file, and the SHA-256 of each release.
+DOWNLOADS = {
+    RUFF: (
+        "astral-sh/ruff",
+        "{version}",
+        f"{RUFF_BUILD}.tar.gz",
+        "eb8f0373b712c82e328f85665d1db98ca3442c7e3a7bf6ba64bc9cbaaf94d5d5",
+    ),
+    BIOME: (
+        "biomejs/biome",
+        "@biomejs/biome@{version}",
+        "biome-linux-x64",
+        "d28f1c467655b1e1dd0a90e3459d6f954c50a9e9f463838042fd82ddb2dee400",
+    ),
+    SCRIPT_ANALYZER: (
+        "PowerShell/PSScriptAnalyzer",
+        "{version}",
+        "PSScriptAnalyzer.{version}.nupkg",
+        "14e634c828eb98efb9f40b2918ba90f139ed5eccdf663a2a747736d996995d60",
+    ),
+}
+POWERSHELL = (
+    "pwsh",
+    "-NoProfile",
+    "-NonInteractive",
+    "-File",
+    str(Path(__file__).with_name("script_analyzer.ps1")),
+    LINTERS[SCRIPT_ANALYZER].version,
+)
+# The commands that find the faults, and the ones that tidy the files in place.
+LINT = {
+    RUFF: ("ruff", "check", "--isolated", "--line-length=120", "--output-format=sarif"),
+    BIOME: ("biome", "lint", "--max-diagnostics=none", "--reporter=sarif"),
+    SCRIPT_ANALYZER: (*POWERSHELL, "lint"),
+}
+TIDY = {
+    RUFF: ("ruff", *LINTERS[RUFF].tidy.split()),
+    BIOME: ("biome", *LINTERS[BIOME].tidy.split()),
+    SCRIPT_ANALYZER: (*POWERSHELL, "tidy"),
+}
+# The rules that report a file which the linter can't read, such as one with a syntax error. A formatter can't tidy it.
+UNREADABLE = ("invalid-syntax", "E902", "parse", "fs/io", "internalError/fs", "lint")
+
+
+def git(*command: str, folder: Path | None = None) -> bytes:
+    return subprocess.run(
+        ["git", "--icase-pathspecs", "-c", "core.quotePath=false", *command],
+        cwd=folder,
+        check=True,
+        stdout=subprocess.PIPE,
+    ).stdout
+
+
+def scope() -> None:
+    """Names each linter whose files the pull request changes. A change to a workflow can change any result."""
+    checks = git("diff", "--name-only", "HEAD^1", "HEAD", "--", ".github/workflows", ".github/actions")
+    found = []
+    for tool, linter in LINTERS.items():
+        files = [f"*{suffix}" for suffix in linter.suffixes]
+        if (
+            git("diff", "--name-only", "--no-renames", "HEAD^1", "HEAD", "--", *files)
+            or checks
+            and git("ls-files", "--", *files)
+        ):
+            found.append(tool)
+    print(" ".join([*found, FORMATTING] if found else []))
+
+
+def install() -> None:
+    TOOLS.mkdir()
+    for tool in LINTERS.keys() & needed(OUT):
+        repository, tag, name, digest = (part.format(version=LINTERS[tool].version) for part in DOWNLOADS[tool])
+        file = TOOLS / name
+        subprocess.run(
+            [
+                "curl",
+                "--fail",
+                "--silent",
+                "--show-error",
+                "--location",
+                "--retry",
+                "3",
+                "--output",
+                file,
+                f"https://github.com/{repository}/releases/download/{quote(tag)}/{name}",
+            ],
+            check=True,
+        )
+        if hashlib.sha256(file.read_bytes()).hexdigest() != digest:
+            raise SystemExit(f"::error::{name} doesn't have the expected SHA-256.")
+        if tool == RUFF:
+            shutil.unpack_archive(file, TOOLS)
+            (TOOLS / RUFF_BUILD / "ruff").rename(TOOLS / "ruff")
+        elif tool == BIOME:
+            file.chmod(0o755)
+            file.rename(TOOLS / "biome")
+        else:
+            shutil.unpack_archive(file, TOOLS / tool, "zip")
+
+
+def arguments(command: tuple[str, ...], files: list[str]) -> list[str]:
+    # A name can start with a dash.
+    return [*command, *(f"./{file}" for file in files)]
+
+
+def lint_side(side: str, commit: str) -> None:
+    """Leaves each linter's findings, then one diff of every file that a formatter changes."""
+    tree = (OUT / side / "tree").resolve()
+    git("worktree", "add", "--quiet", "--detach", str(tree), commit)
+    # Biome reads these in every folder, and one could switch the linter off. The options above keep the other linters
+    # from reading a repository's settings.
+    git("rm", "-r", "--quiet", "--ignore-unmatch", "--", "*biome.json", "*biome.jsonc", folder=tree)
+    finished = True
+    for tool in needed(OUT):
+        if tool not in LINTERS:
+            continue
+        try:
+            files = (
+                git("ls-files", "-z", "--", *(f"*{suffix}" for suffix in LINTERS[tool].suffixes), folder=tree)
+                .decode()
+                .split("\0")[:-1]
+            )
+            result = '{"runs": [{"results": []}]}'
+            if files:
+                done = subprocess.run(arguments(LINT[tool], files), cwd=tree, check=False, stdout=subprocess.PIPE)
+                result = done.stdout.decode()
+                findings = parse_inspection(result, tree)
+                # A linter can exit with 1 when it finds a fault. Biome also does so when it skips every file.
+                if done.returncode not in (0, 1) or done.returncode and not findings:
+                    raise ValueError(f"it stopped with exit code {done.returncode}")
+                unreadable = {finding.path for finding in findings if finding.rule in UNREADABLE}
+                files = [file for file in files if file not in unreadable]
+            (OUT / side / f"{tool}.sarif").write_text(result, encoding="utf-8")
+            if files:
+                subprocess.run(arguments(TIDY[tool], files), cwd=tree, check=True)
+        except (OSError, ValueError, LookupError, subprocess.CalledProcessError) as error:
+            print(f"::error::{tool} did not finish on {side}: {error}")
+            finished = False
+    if finished:
+        # The pull request's own `.gitattributes` could otherwise hide a change from the diff.
+        (OUT / side / "formatting.diff").write_bytes(git("diff", "--text", folder=tree))
+    # The report reads each finding's flagged text from the source.
+    git("restore", ".", folder=tree)
+
+
+def lint() -> None:
+    os.environ["PATH"] = os.pathsep.join((str(TOOLS), os.environ["PATH"]))
+    os.environ["PSModulePath"] = os.pathsep.join(filter(None, (str(TOOLS), os.environ.get("PSModulePath"))))
+    lint_side("head", "HEAD")
+    lint_side("base", "HEAD^1")
+
+
+if __name__ == "__main__":
+    sys.stdout.reconfigure(encoding="utf-8", line_buffering=True)
+    {"scope": scope, "install": install, "lint": lint}[sys.argv[1]]()

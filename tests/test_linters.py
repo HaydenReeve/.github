@@ -1,0 +1,125 @@
+"""Runs the code quality action on made-up pull requests, with Ruff, Biome, and PSScriptAnalyzer."""
+
+import tempfile
+import unittest
+from pathlib import Path
+
+from code_quality import LINT, REPORT, SCOPE, pull_request
+from pull_request import expected
+
+# Each file has an old fault, and is already untidy.
+OLD = {
+    "old.py": "import os\n\n\ndef first( ):\n    return 1\n",
+    "old.js": "export const same = (a, b) => a == b\n",
+    "old.ps1": "function Get-First{\n  gci\n}\n",
+}
+TIDY = {
+    "tidy.py": "def add(a, b):\n    return a + b\n",
+    "tidy.js": "export const word = 'a';\n",
+    "tidy.ps1": "function Get-Word {\n    Write-Host 'a'\n}\n",
+}
+UNTIDY = {
+    "tidy.py": "def add(a, b):\n    return a+b\n",
+    "tidy.js": 'export const word = "a";\n',
+    "tidy.ps1": "function Get-Word {\n  Write-Host 'a'\n}\n",
+}
+# The check looks for a suppression in every line that a pull request adds, so this one isn't written in full.
+SILENCE = "# no" + "qa: "
+SILENCED_FUNCTION = """function Get-New {
+    [Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSAvoidUsingCmdletAliases', ''%s)]
+    param()
+    gci
+}
+"""
+# A new fault, and a suppression of a second one.
+FAULTS = {
+    "new.py": f"import os\nimport sys  {SILENCE}F401\n",
+    "src/new.ts": """export const same = (a: string, b: string) => a == b;
+// biome-ignore lint/suspicious/noDebugger: TODO
+debugger;
+""",
+    "new.ps1": f"{SILENCED_FUNCTION % ''}\nfunction Get-Next {{\n    gci\n}}\n",
+}
+REASONS = {
+    "new.py": f"import sys  {SILENCE}F401  # The game imports this name.\n",
+    "src/new.ts": "// biome-ignore lint/suspicious/noDebugger: The game stops here.\ndebugger;\n",
+    "new.ps1": SILENCED_FUNCTION % ", Justification = 'The game has this name.'",
+}
+# Each one would switch a linter off.
+SETTINGS = {
+    "ruff.toml": "lint.select = []\nformat.exclude = ['*']\n",
+    "biome.json": '{"linter": {"enabled": false}, "formatter": {"enabled": false}}\n',
+    "src/biome.json": '{"root": false, "linter": {"enabled": false}}\n',
+    "PSScriptAnalyzerSettings.psd1": "@{\n    IncludeRules = @('PSAvoidUsingEmptyCatchBlock')\n}\n",
+}
+
+
+class LinterTests(unittest.TestCase):
+    maxDiff = None
+
+    def open(self, base, head, **env):
+        pull = pull_request(Path(self.enterContext(tempfile.TemporaryDirectory(ignore_cleanup_errors=True))), "")
+        pull.env |= env
+        pull.merge(base, head)
+        return pull
+
+    def test_new_faults_block_in_each_language(self):
+        pull = self.open({**OLD, **TIDY}, {**OLD, **UNTIDY, **FAULTS, **SETTINGS})
+        code, log = pull.run(SCOPE, LINT, REPORT)
+        self.assertEqual(pull.comment, expected("scripts_fail"), log)
+        self.assertEqual(code, 1)
+
+    def test_old_faults_and_explained_suppressions_pass(self):
+        # A formatter can't read the first three files, and PowerShell's stops at mixed line endings.
+        old = {
+            **OLD,
+            "broken.py": "def (\n",
+            "broken.js": "let = = ;\n",
+            "latin.py": b'a = "\xe9"\n',
+            "mixed.ps1": "if (1) {\r\n  gci\n}\n",
+            "-dash [1].ps1": "gci\n",
+        }
+        pull = self.open(
+            old,
+            {
+                **{path: b"\n" + (text if isinstance(text, bytes) else text.encode()) for path, text in old.items()},
+                **REASONS,
+            },
+        )
+        code, log = pull.run(SCOPE, LINT, REPORT)
+        self.assertIn("## ✅ Code quality passes: nothing new to fix\n", pull.comment, log)
+        self.assertIn("**3 new suppressions with a reason**", pull.comment)
+        self.assertEqual(code, 0)
+
+        for side in ("base", "head"):
+            for result in ("Ruff.sarif", "Biome.sarif", "PSScriptAnalyzer.sarif", "formatting.diff"):
+                with self.subTest(side=side, missing=result):
+                    file = pull.out / side / result
+                    file.rename(pull.out / "away")
+                    code, _ = pull.run(REPORT)
+                    self.assertIn(f"[![{file.stem}: did not finish]", pull.comment)
+                    self.assertEqual(code, 1)
+                    (pull.out / "away").rename(file)
+
+    def test_a_linter_that_crashes_fails_the_check(self):
+        pull = self.open({"a.js": ""}, TIDY, BIOME_CONFIG_PATH="missing")
+        code, log = pull.run(SCOPE, LINT, REPORT)
+        self.assertIn("[![Biome: did not finish]", pull.comment, log)
+        self.assertEqual(code, 1)
+
+    def test_only_a_change_that_a_linter_covers_runs_it(self):
+        for base, head, tools in (
+            ({}, {"README.md": "Words.\n", "a.cs": ""}, ""),
+            ({}, {"a.py": ""}, "Ruff formatting"),
+            ({"a.MJS": ""}, {}, "Biome formatting"),
+            ({"a.ps1": ""}, {"a.ps1": "", ".github/workflows/a.yml": ""}, "PSScriptAnalyzer formatting"),
+        ):
+            with self.subTest(tools):
+                pull = self.open({"b.md": "", **base}, {"b.md": "", **head})
+                pull.run(SCOPE)
+                self.assertEqual((pull.out / "tools").read_text(), f"{tools}\n")
+                self.assertEqual(pull.output.read_text(), f"run={str(bool(tools)).lower()}\ndotnet=false\n")
+
+
+if __name__ == "__main__":
+    unittest.main()

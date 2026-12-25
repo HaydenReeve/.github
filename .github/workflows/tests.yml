@@ -61,6 +61,12 @@ jobs:
           tar --extract --file vale.tar.gz vale
           echo "$RUNNER_TEMP/vale" >> "$GITHUB_PATH"
 
+      - name: Install the linters
+        run: |
+          python3 src/linters.py install
+          echo "$RUNNER_TEMP/linters" >> "$GITHUB_PATH"
+          echo "PSModulePath=$RUNNER_TEMP/linters" >> "$GITHUB_ENV"
+
       ## Runs after a failed setup step too, so the comment says that the tests didn't start.
       - name: Check
         if: ${{ !cancelled() }}
