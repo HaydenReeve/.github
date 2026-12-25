@@ -387,7 +387,7 @@ def with_repeated(context: Context, verdict: Verdict) -> Context:
 def link(path: str, line: int, context: Context) -> str:
     """Shows a file's name, or its path when another file in the comment has the same name."""
     shown = text(path)
-    if file_name(path) not in context.repeated or outside(path) or len(shown) > PATH_LIMIT:
+    if file_name(path) not in context.repeated or len(shown) > PATH_LIMIT:
         shown = text(file_name(path))
     name = f"<code>{shown}{f':{line}' if line else ''}</code>"
     if not path or outside(path):

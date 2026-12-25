@@ -147,6 +147,15 @@ class CommentTests(ReportTests):
         self.assertIn("20 more in the job log", self.pull.comment)
         self.assertLess(len(self.pull.comment), 65_536)
 
+    def test_a_repeated_name_shows_its_path(self):
+        self.write("base", {})
+        self.write("head", {}, "".join(f"{path}(1,1): warning X1: A fault\n" for path in (
+            "/sdk/8/X.targets", "/sdk/9/X.targets", "A.cs", "src/A.cs", "src/B.cs")))
+        self.assertEqual(self.report(), 1)
+        # The first two aren't in the repository, so they have no link.
+        self.assertEqual(re.findall(r"- \[?<code>(.*?)</code>", self.pull.comment),
+                         ["/sdk/8/X.targets:1", "/sdk/9/X.targets:1", "A.cs:1", "src/A.cs:1", "B.cs:1"])
+
     def test_tool_text_stays_text(self):
         """A code snippet could otherwise mention a stranger or break the layout."""
         self.write("base", {})
