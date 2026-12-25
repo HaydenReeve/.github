@@ -24,12 +24,13 @@ public sealed class InitialiserOrder : DiagnosticAnalyzer
         + "gets the right value. Then set them in the constructor's body{3}.",
         "Reliability", DiagnosticSeverity.Warning, true);
 
-    // The name of a method that gives another value each time.
-    private static readonly Regex takes = new(
-        "^(?:Try)?(?:Read|Dequeue|Pop|Increment|Decrement)(?![a-z])|Next(?![a-z])");
+    // The name of a method that takes the next value.
+    private static readonly Regex takes = new("^(?:Read|Dequeue|Pop|Increment|Decrement)(?![a-z])|Next(?![a-z])");
 
-    // The name of a type whose methods mostly do the same.
-    private static readonly Regex sources = new("(?:Reader|Stream|Random|Rng|NumberGenerator|Enumerator|Queue|Stack)$");
+    // The name of a type that gives its values in order. Every method of a random generator takes one.
+    private static readonly Regex sources = new("(?:Reader|Stream|Enumerator|Random|Rng|NumberGenerator)$");
+    private static readonly Regex generators = new("(?:Random|Rng|NumberGenerator)$");
+    private static readonly Regex readers = new("Reader$");
 
     public override ImmutableArray<DiagnosticDescriptor> SupportedDiagnostics => [rule];
 
@@ -41,7 +42,7 @@ public sealed class InitialiserOrder : DiagnosticAnalyzer
 
     private static void Start(SymbolStartAnalysisContext context)
     {
-        List<(ISymbol Member, ISymbol Source, Location Place)> uses = [];
+        List<(ISymbol Member, string Source, Location Place)> uses = [];
         HashSet<ISymbol> returned = new(SymbolEqualityComparer.Default);
 
         context.RegisterOperationAction(found =>
@@ -52,8 +53,8 @@ public sealed class InitialiserOrder : DiagnosticAnalyzer
             IOperation value = ((ISymbolInitializerOperation)found.Operation).Value;
             if (!member.IsStatic)
             {
-                uses.AddRange(Now(value).SelectMany(Used).OfType<ISymbol>().Distinct(SymbolEqualityComparer.Default)
-                    .Select(source => (member, source!, value.Syntax.GetLocation())));
+                uses.AddRange(Now(value).SelectMany(Used).OfType<string>().Distinct()
+                    .Select(source => (member, source, value.Syntax.GetLocation())));
             }
         }, OperationKind.FieldInitializer, OperationKind.PropertyInitializer);
 
@@ -68,17 +69,19 @@ public sealed class InitialiserOrder : DiagnosticAnalyzer
 
         context.RegisterSymbolEndAction(end =>
         {
-            bool marked = end.Symbol.GetAttributes().Any(found => found.AttributeClass?.ToDisplayString() == Mark);
-            foreach (var group in uses.GroupBy(use => use.Source, SymbolEqualityComparer.Default))
+            // Cleanup never reorders the members of a struct, unless it is a record.
+            bool kept = end.Symbol is INamedTypeSymbol { TypeKind: TypeKind.Struct, IsRecord: false }
+                || end.Symbol.GetAttributes().Any(found => found.AttributeClass?.ToDisplayString() == Mark);
+            foreach (var group in uses.GroupBy(use => use.Source))
             {
                 var turns = group.OrderBy(use => use.Place.SourceTree?.FilePath).ThenBy(use => use.Place.SourceSpan)
                     .ToList();
-                // The mark keeps the order of the members, and cleanup still turns a field into a property.
+                // Cleanup still turns a field into a property there.
                 bool moves = turns.Any(use => returned.Contains(use.Member));
-                foreach (var use in marked && !moves ? [] : turns.Skip(1))
+                foreach (var use in turns.Skip(kept && !moves ? turns.Count : 1))
                 {
                     end.ReportDiagnostic(Diagnostic.Create(
-                        rule, use.Place, turns[0].Member.Name, use.Member.Name, use.Source.Name,
+                        rule, use.Place, turns[0].Member.Name, use.Member.Name, use.Source,
                         moves ? "" : $", or mark '{end.Symbol.Name}' with [NoReorder]"));
                 }
             }
@@ -88,55 +91,64 @@ public sealed class InitialiserOrder : DiagnosticAnalyzer
     /// <summary>Gives each part of an initialiser that runs at once. A lambda in one runs later.</summary>
     private static IEnumerable<IOperation> Now(IOperation operation)
     {
-        return operation is IAnonymousFunctionOperation
-            ? []
-            : operation.ChildOperations.SelectMany(Now).Prepend(operation);
+        return operation is not IAnonymousFunctionOperation
+            ? operation.ChildOperations.SelectMany(Now).Prepend(operation)
+            : [];
     }
 
     /// <summary>Gives each source that an operation takes a value from.</summary>
-    private static IEnumerable<ISymbol?> Used(IOperation operation)
+    private static IEnumerable<string?> Used(IOperation operation)
     {
         switch (operation)
         {
             case IIncrementOrDecrementOperation step:
                 return [Source(step.Target)];
-            case IAssignmentOperation assignment:
+            case ICompoundAssignmentOperation assignment:
                 return [Source(assignment.Target)];
-            case IInvocationOperation call:
-                bool named = takes.IsMatch(call.TargetMethod.Name);
-                IOperation? receiver = Receiver(call);
-                return call.Arguments
-                    .Where(argument => argument.Parameter?.RefKind == RefKind.Ref || IsSource(argument.Value))
+            // An object made from a reader reads its own part first, unless it wraps the reader.
+            case IObjectCreationOperation creation when !Is(sources, creation):
+                return creation.Arguments.Where(argument => Is(readers, argument.Value))
+                    .Select(argument => Source(argument.Value));
+            case IInvocationOperation { TargetMethod: var method } call:
+                IOperation? receiver = call.Instance ?? (method.IsExtensionMethod ? call.Arguments[0].Value : null);
+                var arguments = call.Arguments.Where(argument => argument.Value != receiver).ToList();
+                bool named = takes.IsMatch(method.Name);
+                if (receiver is null && named && arguments.Count == 0)
+                {
+                    return [$"{method.ContainingType.Name}.{method.Name}"];
+                }
+
+                // An argument can choose the value, as in `settings.ReadInt("width")`, except with a known source.
+                bool taken = receiver is not null
+                    && (Is(generators, receiver) || (named && (arguments.Count == 0 || Is(sources, receiver))));
+                return arguments
+                    .Where(argument => argument.Parameter?.RefKind == RefKind.Ref
+                        || (Is(sources, argument.Value) && !Is(sources, call)))
                     .Select(argument => Source(argument.Value))
-                    .Append(receiver is null
-                        ? named && call.Arguments.IsEmpty ? call.TargetMethod : null
-                        : named || IsSource(receiver) ? Source(receiver) : null);
+                    .Append(taken ? Source(receiver) : null);
             default:
                 return [];
         }
     }
 
-    private static IOperation? Receiver(IInvocationOperation call)
+    private static bool Is(Regex names, IOperation value)
     {
-        return call.Instance ?? (call.TargetMethod.IsExtensionMethod ? call.Arguments[0].Value : null);
+        return names.IsMatch((value is IConversionOperation cast ? cast.Operand : value).Type?.Name ?? "");
     }
 
-    private static bool IsSource(IOperation value)
-    {
-        return sources.IsMatch((value is IConversionOperation cast ? cast.Operand : value).Type?.Name ?? "");
-    }
-
-    /// <summary>Gives the parameter or the static member that a value comes from.</summary>
-    private static ISymbol? Source(IOperation? value)
+    /// <summary>
+    /// Gives the code of a parameter or a static member, or of a member inside one, such as <c>run.Rng</c>.
+    /// </summary>
+    private static string? Source(IOperation? value)
     {
         return value switch
         {
             IConversionOperation cast => Source(cast.Operand),
-            IParameterReferenceOperation parameter => parameter.Parameter,
-            // Nothing depends on the order of `Random.Shared`, because it has no seed.
-            IMemberReferenceOperation { Member: { IsStatic: true, Name: not "Shared" } member } => member,
-            IMemberReferenceOperation member => Source(member.Instance),
-            IInvocationOperation call => Source(Receiver(call)),
+            IParameterReferenceOperation => value.Syntax.ToString(),
+            // `Random.Shared` and the game's `Rng.Chaotic` have no seed, so their order doesn't matter.
+            IMemberReferenceOperation { Member: { IsStatic: true, Name: not ("Shared" or "Chaotic") } } =>
+                value.Syntax.ToString(),
+            IMemberReferenceOperation { Instance: { } owner } when Source(owner) is not null => value.Syntax.ToString(),
             _ => null
         };
     }

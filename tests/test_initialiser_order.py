@@ -18,6 +18,7 @@ PROJECT = """<Project Sdk="Microsoft.NET.Sdk">
 """
 # Each line that ends in `// !` takes a value after an earlier line did, and cleanup can change that order.
 SOURCE = """
+using System.Data.Common;
 using JetBrains.Annotations;
 
 class Reader(BinaryReader reader)
@@ -50,12 +51,25 @@ class Passed(Stream stream)
     byte[] body = stream.ReadAll(); // !
 }
 
+class Built(BinaryReader reader)
+{
+    Header header = new(reader);
+    Header next = new(reader); // !
+}
+
+class Inside(Run run)
+{
+    int first = run.Loot.Next();
+    int second = run.Loot.Next(); // !
+    int other = run.Map.Next();
+}
+
 class Properties(BinaryReader reader)
 {
     public int Version { get; } = reader.ReadInt32();
     public int Floor { get; } = reader.ReadInt32(); // !
 
-    struct Nested(BinaryReader reader)
+    record struct Nested(BinaryReader reader)
     {
         int version = reader.ReadInt32();
         int floor = reader.ReadInt32(); // !
@@ -72,6 +86,13 @@ class MarkedButReturned(BinaryReader reader)
     public int Name { get { return name; } }
 }
 
+struct StructButReturned(BinaryReader reader)
+{
+    int version = reader.ReadInt32();
+    int floor = reader.ReadInt32(); // !
+    public int Floor => floor;
+}
+
 [NoReorder]
 class Marked(BinaryReader reader)
 {
@@ -79,6 +100,12 @@ class Marked(BinaryReader reader)
     int floor = reader.ReadInt32();
     public int Next => floor + 1;
     public int Name { get; } = reader.ReadInt32();
+}
+
+struct InStruct(BinaryReader reader)
+{
+    int version = reader.ReadInt32();
+    int floor = reader.ReadInt32();
 }
 
 class InConstructor
@@ -93,7 +120,9 @@ class InConstructor
     }
 }
 
-class Ordinary(string path, Random random, Random other, Stream stream, IServiceProvider services, List<int> numbers)
+class Ordinary(
+    string path, Random random, Random other, Stream stream, IServiceProvider services, List<int> numbers, Run run,
+    DbDataReader row, Settings settings)
 {
     static readonly Random seeded = new(1);
     static int a = seeded.Next();
@@ -111,6 +140,16 @@ class Ordinary(string path, Random random, Random other, Stream stream, IService
     int two = other.Next();
     int three = Random.Shared.Next();
     int four = Random.Shared.Next();
+    int five = run.Loot.Next();
+    int six = run.Map.Next();
+    int seven = Run.Chaotic.Next();
+    int eight = Run.Chaotic.Next();
+    Run deck = new(random);
+    Run loot = new(random);
+    int id = row.GetInt32(0);
+    string label = row.GetString(1);
+    int width = settings.ReadInt("width");
+    int height = settings.ReadInt("height");
     StreamReader input = new(stream);
     StreamWriter output = new(stream);
     object first = services.GetService(typeof(int));
@@ -130,9 +169,21 @@ static class Ids
     public static byte[] ReadAll(this Stream stream) => new byte[stream.Length];
 }
 
-class Header
+class Header(BinaryReader reader)
 {
-    public static Header Parse(Stream stream) => new();
+    public static Header Parse(Stream stream) => new(new BinaryReader(stream));
+}
+
+class Run(Random random)
+{
+    public static Random Chaotic { get; } = new();
+    public Random Loot => random;
+    public Random Map => random;
+}
+
+class Settings
+{
+    public int ReadInt(string key) => key.Length;
 }
 
 namespace JetBrains.Annotations
