@@ -48,7 +48,15 @@ POWERSHELL = (
 )
 # The commands that find the faults, and the ones that tidy the files in place.
 LINT = {
-    RUFF: ("ruff", "check", "--isolated", "--line-length=120", "--output-format=sarif"),
+    # These two rules need the file mode, which Git on Windows doesn't record.
+    RUFF: (
+        "ruff",
+        "check",
+        "--isolated",
+        "--line-length=120",
+        "--ignore=EXE001,EXE002",
+        "--output-format=sarif",
+    ),
     BIOME: ("biome", "lint", "--max-diagnostics=none", "--reporter=sarif"),
     SCRIPT_ANALYZER: (*POWERSHELL, "lint"),
 }
@@ -126,16 +134,24 @@ def lint_side(side: str, commit: str) -> None:
     """Leaves each linter's findings, then one diff of every file that a formatter changes."""
     tree = (OUT / side / "tree").resolve()
     git("worktree", "add", "--quiet", "--detach", str(tree), commit)
-    # Biome reads these in every folder, and one could switch the linter off. The options above keep the other linters
-    # from reading a repository's settings.
-    git("rm", "-r", "--quiet", "--ignore-unmatch", "--", "*biome.json", "*biome.jsonc", folder=tree)
+    # Biome reads these in every folder. The first two can switch it off, and a package in the last one turns on more
+    # rules. The options above keep the other linters from reading a repository's settings.
+    settings = ("*biome.json", "*biome.jsonc", "*package.json")
+    git("rm", "-r", "--quiet", "--ignore-unmatch", "--", *settings, folder=tree)
     finished = True
     for tool in needed(OUT):
         if tool not in LINTERS:
             continue
         try:
             files = (
-                git("ls-files", "-z", "--", *(f"*{suffix}" for suffix in LINTERS[tool].suffixes), folder=tree)
+                git(
+                    "ls-files",
+                    "-z",
+                    "--",
+                    *(f"*{suffix}" for suffix in LINTERS[tool].suffixes),
+                    ":!*node_modules/*",
+                    folder=tree,
+                )
                 .decode()
                 .split("\0")[:-1]
             )
@@ -158,8 +174,8 @@ def lint_side(side: str, commit: str) -> None:
     if finished:
         # The pull request's own `.gitattributes` could otherwise hide a change from the diff.
         (OUT / side / "formatting.diff").write_bytes(git("diff", "--text", folder=tree))
-    # The report reads each finding's flagged text from the source.
-    git("restore", ".", folder=tree)
+    # The report reads each finding's flagged text from the source, and the .NET build needs every file.
+    git("reset", "--quiet", "--hard", folder=tree)
 
 
 def lint() -> None:

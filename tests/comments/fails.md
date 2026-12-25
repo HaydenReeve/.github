@@ -26,8 +26,8 @@
   - [<code>Faults.cs:75</code>](https://github.com/o/r/blob/abcdef1234567/src/App/Faults.cs#L75) Any exceptions unhandled by the 'async void' method might lead to the process crash <code>AsyncVoidThrowException</code>
   - [<code>Faults.cs:79</code>](https://github.com/o/r/blob/abcdef1234567/src/App/Faults.cs#L79) Any exceptions unhandled by the 'async void' method might lead to the process crash <code>AsyncVoidEventHandlerMethod</code>
 - ❌ **2 newly untidy files**
-  - [<code>Faults.cs:36</code>](https://github.com/o/r/blob/abcdef1234567/src/App/Faults.cs#L36) Untidy file. Cleanup changes this line first.
-  - [<code>Untidy.cs:8</code>](https://github.com/o/r/blob/abcdef1234567/src/App/Untidy.cs#L8) Untidy file. Cleanup changes this line first.
+  - [<code>Faults.cs:36</code>](https://github.com/o/r/blob/abcdef1234567/src/App/Faults.cs#L36) Untidy file. Its formatter changes this line first.
+  - [<code>Untidy.cs:8</code>](https://github.com/o/r/blob/abcdef1234567/src/App/Untidy.cs#L8) Untidy file. Its formatter changes this line first.
 
   These commands clean up the whole solution, including files that were untidy before this pull request. Commit only the files listed above. The job log lists every file and shows each change.
 
@@ -59,7 +59,7 @@
 <details><summary>2 findings from before this pull request</summary>
 
   - [<code>Old.cs:17</code>](https://github.com/o/r/blob/abcdef1234567/src/App/Old.cs#L17) Redundant 'Object.ToString()' call <code>RedundantToStringCall</code>
-  - [<code>Old.cs:7</code>](https://github.com/o/r/blob/abcdef1234567/src/App/Old.cs#L7) Untidy file. Cleanup changes this line first.
+  - [<code>Old.cs:7</code>](https://github.com/o/r/blob/abcdef1234567/src/App/Old.cs#L7) Untidy file. Its formatter changes this line first.
 
 </details>
 

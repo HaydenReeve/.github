@@ -38,7 +38,8 @@ LINTERS = {
                   "format --write --indent-style=space --line-width=120 --javascript-formatter-quote-style=single"),
     SCRIPT_ANALYZER: Linter(
         "PowerShell", "1.25.0", (".ps1", ".psm1", ".psd1"),
-        "{files} | ForEach-Object {{ Set-Content $_ (Invoke-Formatter (Get-Content $_ -Raw)) -NoNewline }}",
+        "{files} | ForEach-Object {{ Set-Content -LiteralPath $_ "
+        "(Invoke-Formatter (Get-Content -LiteralPath $_ -Raw)) -NoNewline }}",
         between=", "),
 }
 # A tool that isn't in this list has no result to miss, so the check would pass without it.
@@ -225,7 +226,7 @@ def parse_inspection(sarif: str, root: Path, tool: str = INSPECTION) -> list[Fin
         # A linter gives the whole path, which differs between the two sides.
         path = unquote(place.get("artifactLocation", {}).get("uri", "")).rpartition(f"{root.as_posix()}/")[2]
         region = [place.get("region", {}).get(key, 0) for key in ("startLine", "startColumn", "endLine", "endColumn")]
-        message = result["message"]["text"]
+        message = result["message"]["text"].replace(f"{root.as_posix()}/", "")
         flagged = flagged_text(root / path, *region) if all(region) else ""
         findings.append(Finding(tool, path, region[0], result["ruleId"], message, SARIF_LEVELS[result["level"]],
                                 flagged or message))
@@ -236,7 +237,7 @@ def parse_cleanup(diff: str, _root: Path, tool: str = CLEANUP) -> list[Finding]:
     """Gives each file that cleanup changes one finding. With `flagged` empty, an untidy file pairs with itself."""
     parts = re.split(r"^(?=diff --git )", diff, flags=re.MULTILINE)
     return [Finding(tool, change[1], int(change[2]) + change[3].count("\n"), "",
-                    "Untidy file. Cleanup changes this line first.", "warning", "", part)
+                    "Untidy file. Its formatter changes this line first.", "warning", "", part)
             for part in parts if (change := FIRST_CHANGE.search(part))]
 
 
@@ -261,7 +262,8 @@ SUPPRESSIONS |= dict.fromkeys((".props", ".targets", ".rsp", ".user"), SUPPRESSI
 SUPPRESSIONS |= dict.fromkeys(LINTERS[RUFF].suffixes, re.compile(
     # The names of the rules aren't a reason.
     r"#\s*(?:(?:(?:ruff|flake8)\s*:\s*)?noqa(?:\s*:\s*[A-Z]+\d+(?:[\s,]+[A-Z]+\d+)*)?|"
-    r"ruff\s*:\s*(?:file-ignore|ignore|disable)\s*\[[^\]]*\]?|fmt\s*:\s*(?:off|skip))", re.IGNORECASE))
+    r"ruff\s*:\s*(?:file-ignore|ignore|disable)\s*\[[^\]]*\]?|fmt\s*:\s*(?:off|skip)|yapf\s*:\s*disable|"
+    r"isort\s*:\s*(?:skip_file|skip|off))", re.IGNORECASE))
 SUPPRESSIONS |= dict.fromkeys(LINTERS[BIOME].suffixes, re.compile(r"\bbiome-ignore(?!-end)[\w-]*"))
 SUPPRESSIONS |= dict.fromkeys(LINTERS[SCRIPT_ANALYZER].suffixes, re.compile(
     r"\bSuppressMessage(?:Attribute)?\s*\(", re.IGNORECASE))
@@ -317,8 +319,11 @@ def silenced(hunk: str, mark: str, path: str, pattern: re.Pattern[str]) -> list[
             rest = whole[end:].split("\n")[0]
             code = " ".join((whole[:end] + rest).split())
         own = REASON.search(rest)
-        reason = reason or own and words(own[1]) or comment_above(
-            codes[max(0, index - REACH):index], pattern, path)
+        reason = reason or own and words(own[1])
+        if path.lower().endswith(LINTERS[RUFF].suffixes):
+            # The suppression shares its line with code, and Ruff reads a reason without a mark in front of it.
+            code, reason = code[match.start():], reason or words(rest)
+        reason = reason or comment_above(codes[max(0, index - REACH):index], pattern, path)
         found.append(Suppression(path, start + index, code, reason))
     return found
 
@@ -729,8 +734,6 @@ def log(verdict: Verdict) -> None:
                   f"{finding.message} {finding.rule}".rstrip())
             if finding.diff and findings is verdict.new:
                 print(finding.diff)
-    for command in tidy_commands([finding for finding in verdict.new if finding.tool == FORMATTING]):
-        print(f"To tidy every new untidy file: {command}")
     for path in verdict.change.outside:
         print(f"outside the solution: {path}")
     for found in verdict.change.suppressions:

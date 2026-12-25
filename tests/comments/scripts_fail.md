@@ -14,20 +14,20 @@
 - ❌ **1 new PSScriptAnalyzer warning**
   - [<code>new.ps1:8</code>](https://github.com/o/r/blob/abcdef1234567/new.ps1#L8) 'gci' is an alias of 'Get-ChildItem'. Alias can introduce possible problems and make scripts hard to maintain. Please consider changing alias to its full content. <code>PSAvoidUsingCmdletAliases</code>
 - ❌ **3 newly untidy files**
-  - [<code>tidy.js:1</code>](https://github.com/o/r/blob/abcdef1234567/tidy.js#L1) Untidy file. Cleanup changes this line first.
-  - [<code>tidy.ps1:2</code>](https://github.com/o/r/blob/abcdef1234567/tidy.ps1#L2) Untidy file. Cleanup changes this line first.
-  - [<code>tidy.py:2</code>](https://github.com/o/r/blob/abcdef1234567/tidy.py#L2) Untidy file. Cleanup changes this line first.
+  - [<code>tidy.js:1</code>](https://github.com/o/r/blob/abcdef1234567/tidy.js#L1) Untidy file. Its formatter changes this line first.
+  - [<code>tidy.ps1:2</code>](https://github.com/o/r/blob/abcdef1234567/tidy.ps1#L2) Untidy file. Its formatter changes this line first.
+  - [<code>tidy.py:2</code>](https://github.com/o/r/blob/abcdef1234567/tidy.py#L2) Untidy file. Its formatter changes this line first.
 
   To tidy the files listed above, run this at the root of the repository. The job log shows each change. See [what each command needs](https://github.com/HaydenReeve/.github#tidy-a-file).
 
   ```sh
   uvx ruff@0.17.8 format --isolated --line-length=120 'tidy.py'
   npx '@biomejs/biome@2.6.12' format --write --indent-style=space --line-width=120 --javascript-formatter-quote-style=single 'tidy.js'
-  'tidy.ps1' | ForEach-Object { Set-Content $_ (Invoke-Formatter (Get-Content $_ -Raw)) -NoNewline }
+  'tidy.ps1' | ForEach-Object { Set-Content -LiteralPath $_ (Invoke-Formatter (Get-Content -LiteralPath $_ -Raw)) -NoNewline }
   ```
 - ❌ **3 new suppressions without a reason**
   - [<code>new.ps1:2</code>](https://github.com/o/r/blob/abcdef1234567/new.ps1#L2) <code>\[Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSAvoidUsingCmdletAliases', '')\]</code>
-  - [<code>new.py:2</code>](https://github.com/o/r/blob/abcdef1234567/new.py#L2) <code>import sys #<!-- --> noqa: F401</code>
+  - [<code>new.py:2</code>](https://github.com/o/r/blob/abcdef1234567/new.py#L2) <code>#<!-- --> noqa: F401</code>
   - [<code>new.ts:2</code>](https://github.com/o/r/blob/abcdef1234567/src/new.ts#L2) <code>// biome-ignore lint/suspicious/noDebugger: TODO</code>
 
   Write the reason in three words or more, in a comment on the same line or directly above. An attribute can hold it in `Justification`.
@@ -40,9 +40,9 @@
   - [<code>old.py:1</code>](https://github.com/o/r/blob/abcdef1234567/old.py#L1) \`os\` imported but unused <code>F401</code>
   - [<code>old.js:1</code>](https://github.com/o/r/blob/abcdef1234567/old.js#L1) Using == may be unsafe if you are relying on type coercion. <code>lint/suspicious/noDoubleEquals</code>
   - [<code>old.ps1:2</code>](https://github.com/o/r/blob/abcdef1234567/old.ps1#L2) 'gci' is an alias of 'Get-ChildItem'. Alias can introduce possible problems and make scripts hard to maintain. Please consider changing alias to its full content. <code>PSAvoidUsingCmdletAliases</code>
-  - [<code>old.js:1</code>](https://github.com/o/r/blob/abcdef1234567/old.js#L1) Untidy file. Cleanup changes this line first.
-  - [<code>old.ps1:1</code>](https://github.com/o/r/blob/abcdef1234567/old.ps1#L1) Untidy file. Cleanup changes this line first.
-  - [<code>old.py:4</code>](https://github.com/o/r/blob/abcdef1234567/old.py#L4) Untidy file. Cleanup changes this line first.
+  - [<code>old.js:1</code>](https://github.com/o/r/blob/abcdef1234567/old.js#L1) Untidy file. Its formatter changes this line first.
+  - [<code>old.ps1:1</code>](https://github.com/o/r/blob/abcdef1234567/old.ps1#L1) Untidy file. Its formatter changes this line first.
+  - [<code>old.py:4</code>](https://github.com/o/r/blob/abcdef1234567/old.py#L4) Untidy file. Its formatter changes this line first.
 
 </details>
 

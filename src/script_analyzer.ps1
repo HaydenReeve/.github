@@ -17,8 +17,9 @@ $results = foreach ($file in $Files) {
         continue
     }
     $path = [WildcardPattern]::Escape($file)
-    # The scripts print for a person, so they can use `Write-Host`.
-    foreach ($finding in Invoke-ScriptAnalyzer -Path $path -Settings @{ ExcludeRules = 'PSAvoidUsingWriteHost' }) {
+    # A script can print for a person with `Write-Host`, and PowerShell 7 reads UTF-8 without a byte order mark.
+    $settings = @{ ExcludeRules = 'PSAvoidUsingWriteHost', 'PSUseBOMForUnicodeEncodedFile' }
+    foreach ($finding in Invoke-ScriptAnalyzer -Path $path -Settings $settings) {
         $place = @{
             artifactLocation = @{ uri = $finding.ScriptPath -replace '\\', '/' }
             region           = @{

@@ -313,7 +313,7 @@ class GateTests(ReportTests):
         self.assertEqual(found, [
             ("A.cs:1", r"Unexpected character '\\' <code>CS1056</code>"), ("A.csproj", "Newer found. <code>NU1603</code>"),
             ("A.targets:9", r"Use \[Flag\] here."), ("CSC", "No file a.txt <code>CS8784</code>"),
-            ("B C.cs:4", "Untidy file. Cleanup changes this line first.")])
+            ("B C.cs:4", "Untidy file. Its formatter changes this line first.")])
 
 
 class PullRequestTests(unittest.TestCase):

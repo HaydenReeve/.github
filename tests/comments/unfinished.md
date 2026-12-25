@@ -18,8 +18,8 @@
   - [<code>Old.cs:12</code>](https://github.com/o/r/blob/abcdef1234567/src/App/Old.cs#L12) Dereference of a possibly null reference. <code>CS8602</code>
   - [<code>SaveHeader.cs:8</code>](https://github.com/o/r/blob/abcdef1234567/src/App/SaveHeader.cs#L8) 'floor' and 'version' take values from 'reader' in order, and cleanup can change that order. Check that each one still gets the right value. Then set them in the constructor's body, or mark 'SaveHeader' with \[NoReorder\]. <code>HR0001</code>
 - ❌ **2 newly untidy files**
-  - [<code>Faults.cs:36</code>](https://github.com/o/r/blob/abcdef1234567/src/App/Faults.cs#L36) Untidy file. Cleanup changes this line first.
-  - [<code>Untidy.cs:8</code>](https://github.com/o/r/blob/abcdef1234567/src/App/Untidy.cs#L8) Untidy file. Cleanup changes this line first.
+  - [<code>Faults.cs:36</code>](https://github.com/o/r/blob/abcdef1234567/src/App/Faults.cs#L36) Untidy file. Its formatter changes this line first.
+  - [<code>Untidy.cs:8</code>](https://github.com/o/r/blob/abcdef1234567/src/App/Untidy.cs#L8) Untidy file. Its formatter changes this line first.
 
   These commands clean up the whole solution, including files that were untidy before this pull request. Commit only the files listed above. The job log lists every file and shows each change.
 
@@ -32,7 +32,7 @@
 
 <details><summary>1 finding from before this pull request</summary>
 
-  - [<code>Old.cs:7</code>](https://github.com/o/r/blob/abcdef1234567/src/App/Old.cs#L7) Untidy file. Cleanup changes this line first.
+  - [<code>Old.cs:7</code>](https://github.com/o/r/blob/abcdef1234567/src/App/Old.cs#L7) Untidy file. Its formatter changes this line first.
 
 </details>
 

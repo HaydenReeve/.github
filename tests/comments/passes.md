@@ -10,7 +10,7 @@ This pull request doesn't add an error or a warning.
 
   - [<code>Old.cs:7</code>](https://github.com/o/r/blob/abcdef1234567/src/App/Old.cs#L7) Dereference of a possibly null reference. <code>CS8602</code>
   - [<code>Old.cs:12</code>](https://github.com/o/r/blob/abcdef1234567/src/App/Old.cs#L12) Redundant 'Object.ToString()' call <code>RedundantToStringCall</code>
-  - [<code>Old.cs:12</code>](https://github.com/o/r/blob/abcdef1234567/src/App/Old.cs#L12) Untidy file. Cleanup changes this line first.
+  - [<code>Old.cs:12</code>](https://github.com/o/r/blob/abcdef1234567/src/App/Old.cs#L12) Untidy file. Its formatter changes this line first.
 
 </details>
 

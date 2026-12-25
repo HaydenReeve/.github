@@ -10,9 +10,9 @@ These linters check the scripts, and each one also has a formatter:
 
 | Linter | Files | Settings |
 | --- | --- | --- |
-| [Ruff](https://docs.astral.sh/ruff/) 0.17.8 | `.py` and `.pyi` | The default rules, with a line length of 120. Every finding is an error. |
+| [Ruff](https://docs.astral.sh/ruff/) 0.17.8 | `.py` and `.pyi` | The default rules, with a line length of 120. Every finding is an error. The check leaves out `EXE001` and `EXE002`, because Git on Windows doesn't record that a file can run. |
 | [Biome](https://biomejs.dev) 2.6.12 | `.js`, `.mjs`, `.cjs`, `.ts`, `.mts`, `.cts`, `.jsx`, and `.tsx` | The recommended rules. The formatter uses 2 spaces, single quotes, and a line width of 120. |
-| [PSScriptAnalyzer](https://github.com/PowerShell/PSScriptAnalyzer) 1.25.0 | `.ps1`, `.psm1`, and `.psd1` | The default rules without `PSAvoidUsingWriteHost`, because a script can print for a person. |
+| [PSScriptAnalyzer](https://github.com/PowerShell/PSScriptAnalyzer) 1.25.0 | `.ps1`, `.psm1`, and `.psd1` | The default rules without `PSAvoidUsingWriteHost`, because a script can print for a person, and without `PSUseBOMForUnicodeEncodedFile`, because PowerShell 7 reads UTF-8 without a mark. |
 
 A linter runs only when a pull request changes one of its files, a workflow, or a file in `.github/actions/`. It then reads every file of its language. A script is untidy when its formatter would change it.
 
@@ -20,7 +20,7 @@ For C#, the check builds the solution, then runs two JetBrains tools: `jb inspec
 
 The tools don't read a project that the solution leaves out, and they don't report a rule that the code silences. The check fails for each project outside the solution, and for each new suppression without a written reason. A suppression is code that silences a rule, such as `#pragma warning disable`, `NoWarn`, `noqa`, or `biome-ignore`.
 
-Write the reason in at least three words, in a comment on the same line or directly above. An attribute such as `SuppressMessage` can hold the reason in its `Justification`.
+Write the reason in at least three words, in a comment on the same line or directly above, such as `# noqa: F401  # The game imports this name.` An attribute such as `SuppressMessage` can hold the reason in its `Justification`.
 
 A `.cs` file is untidy when `jb cleanupcode` would change it. Each untidy file counts as one warning.
 
@@ -58,7 +58,7 @@ The comment gives one command for each language that has a newly untidy file. Ru
 
 - The Python command needs [uv](https://docs.astral.sh/uv/), and downloads Ruff.
 - The JavaScript command needs [Node.js](https://nodejs.org), and downloads Biome.
-- The PowerShell command runs in PowerShell 7. It needs the linter's module, which `Install-Module PSScriptAnalyzer -RequiredVersion 1.25.0` installs.
+- The PowerShell command runs in PowerShell 7. It needs the linter's module, which `Install-Module PSScriptAnalyzer -RequiredVersion 1.25.0` installs. It stops at a file with mixed line endings, so give that file one kind first.
 - The C# commands need the .NET 10 SDK and the three files that [Use it](#use-it) describes.
 
 ### Use it
@@ -87,7 +87,7 @@ The check can miss some problems, and it can block a pull request that you expec
 - The check reads a base branch as broken code when each build error comes from a mistake in the repository. Such an error is in a `.cs` file, or has a compiler, SDK, NuGet, or MSBuild code that reports a mistake of that kind. A base branch whose only solution files are in folders, or whose `global.json` no installed .NET SDK satisfies, also reads as broken code. Any other error counts as a build that didn't finish.
 - Some mistakes give an error like that on every run, such as a package source that no longer exists. The base branch then blocks its own repair. To merge it, an owner removes the required check from the Main ruleset in the repository's settings, merges, then [applies the rules](#apply-the-rules) again.
 - When a package source is down and NuGet reports only that a package doesn't exist, the base branch reads as broken code. New findings then pass, and the comment says that it couldn't compare them.
-- The check ignores a repository's own `.editorconfig`, `.globalconfig`, `.DotSettings`, `ruff.toml`, `pyproject.toml`, `biome.json`, and `PSScriptAnalyzerSettings.psd1` files in every folder. For C#, it also turns off `TreatWarningsAsErrors` and `WarningsAsErrors`, so an old warning can't stop the build.
+- The check ignores a repository's own `.editorconfig`, `.globalconfig`, `.DotSettings`, `ruff.toml`, `pyproject.toml`, `biome.json`, `package.json`, and `PSScriptAnalyzerSettings.psd1` files in every folder. For C#, it also turns off `TreatWarningsAsErrors` and `WarningsAsErrors`, so an old warning can't stop the build.
 - It overrides `EnableNETAnalyzers`, `EnforceCodeStyleInBuild`, and `GenerateDocumentationFile`, whatever a project sets them to. It doesn't override `NoWarn`, `RunAnalyzers`, `AnalysisMode`, or `AnalysisLevel`. A new line that turns rules off with one of these needs a written reason. The rules stay off when that line is already on the base branch, and the comment doesn't list it.
 - The rules that .NET turns off by default stay off, such as `CA2000` for an object that is never disposed.
 - The check doesn't see an exception that escapes an `async void` method past a `catch` with a `when` filter, or from an `await` inside a `catch` or `finally`. It also misses one that a helper method or `ExceptionDispatchInfo` throws again, and any that escapes an `async` lambda on an event.
@@ -97,7 +97,7 @@ The check can miss some problems, and it can block a pull request that you expec
 - A project counts as a test project when `IsTestProject` or `IsTestingPlatformApplication` is `true`. `Microsoft.NET.Test.Sdk` sets the first and `Microsoft.Testing.Platform` the second. Any other project can set one to skip the rules for XML comments and unused results.
 - A pull request can weaken its own check, because GitHub runs the pull request's version of the workflow. The comment names each changed file in `.github/workflows/` and `.github/actions/`, but a changed workflow can also stop the comment. Read those files in the diff before you merge.
 - The check looks for suppressions in the added lines of scripts, and of `.cs`, `.csproj`, `.csproj.user`, `.props`, `.targets`, and `.rsp` files. It finds these:
-  - in Python, `noqa`, `ruff: ignore`, `ruff: file-ignore`, `ruff: disable`, `fmt: off`, and `fmt: skip`
+  - in Python, `noqa`, `ruff: ignore`, `ruff: file-ignore`, `ruff: disable`, `fmt: off`, `fmt: skip`, `yapf: disable`, `isort: skip`, `isort: skip_file`, and `isort: off`
   - in JavaScript, `biome-ignore`, `biome-ignore-all`, and `biome-ignore-start`
   - in PowerShell, `SuppressMessageAttribute`
   - in C#, `#pragma warning disable`, `#nullable disable`, `// ReSharper disable`, `// @formatter:off`, `<auto-generated>`, `SuppressMessage`, and `GeneratedCode`
@@ -110,8 +110,8 @@ The check can miss some problems, and it can block a pull request that you expec
   - a file that a project excludes
   - a file with a generated name such as `A.g.cs`
 - It also finds a suppression in a string, such as in a test of a linter. Build that string from two parts.
-- Biome doesn't read a file larger than 1 MiB or one in `node_modules`, and reports a finding for it. A pull request that adds one is blocked.
-- No formatter tidies a file that its linter can't read, such as one with a syntax error. The syntax error is a finding.
+- The linters read every script that Git tracks, minified and vendored files too, except those in `node_modules`. Biome doesn't read a file larger than 1 MiB, and a pull request that adds one is blocked.
+- A Python or JavaScript file with a syntax error has no other findings. A pull request that repairs the error can then be blocked by the faults that it uncovers.
 - It doesn't notice when a pull request deletes the reason of an old suppression.
 - It counts the words of a reason, and can't tell a good one from a bad one. The comment lists each reason for you to judge.
 - A suppression that a pull request deletes and adds again in the same file passes, even when it moves to other code.

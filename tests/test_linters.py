@@ -42,8 +42,9 @@ debugger;
 }
 REASONS = {
     "new.py": f"import sys  {SILENCE}F401  # The game imports this name.\n",
+    "bare.py": f"import sys  {SILENCE}F401 the game imports this name\n",
     "src/new.ts": "// biome-ignore lint/suspicious/noDebugger: The game stops here.\ndebugger;\n",
-    "new.ps1": SILENCED_FUNCTION % ", Justification = 'The game has this name.'",
+    "new.ps1": f"# It costs 5 €.\n{SILENCED_FUNCTION}" % ", Justification = 'The game has this name.'",
 }
 # Each one would switch a linter off.
 SETTINGS = {
@@ -51,6 +52,7 @@ SETTINGS = {
     "biome.json": '{"linter": {"enabled": false}, "formatter": {"enabled": false}}\n',
     "src/biome.json": '{"root": false, "linter": {"enabled": false}}\n',
     "PSScriptAnalyzerSettings.psd1": "@{\n    IncludeRules = @('PSAvoidUsingEmptyCatchBlock')\n}\n",
+    "node_modules/a.js": "debugger;\n",
 }
 
 
@@ -78,17 +80,20 @@ class LinterTests(unittest.TestCase):
             "latin.py": b'a = "\xe9"\n',
             "mixed.ps1": "if (1) {\r\n  gci\n}\n",
             "-dash [1].ps1": "gci\n",
+            "kept.py": f"from sys import argv  {SILENCE}F401\n",
         }
         pull = self.open(
             old,
             {
                 **{path: b"\n" + (text if isinstance(text, bytes) else text.encode()) for path, text in old.items()},
                 **REASONS,
+                # An old suppression stays old when the code beside it changes.
+                "kept.py": f"from sys import argv, path  {SILENCE}F401\n",
             },
         )
         code, log = pull.run(SCOPE, LINT, REPORT)
         self.assertIn("## ✅ Code quality passes: nothing new to fix\n", pull.comment, log)
-        self.assertIn("**3 new suppressions with a reason**", pull.comment)
+        self.assertIn("**4 new suppressions with a reason**", pull.comment)
         self.assertEqual(code, 0)
 
         for side in ("base", "head"):
