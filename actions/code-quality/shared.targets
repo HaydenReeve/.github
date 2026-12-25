@@ -1,0 +1,18 @@
+<!-- The check loads this file into each project that it builds. -->
+<Project>
+  <!-- The check builds each project with a documentation file, so `CS1591` reports every public member without an XML
+       comment. A test project is the exception, because xunit needs its tests public and their names say what they prove.
+       `Microsoft.NET.Test.Sdk` sets the first property, and `Microsoft.Testing.Platform`, which xunit v3 uses, sets the
+       second. That package sets it after this file loads, so a target reads it. -->
+  <Target Name="ExemptTests" BeforeTargets="CoreCompile"
+          Condition="'$(IsTestProject)' == 'true' Or '$(IsTestingPlatformApplication)' == 'true'">
+    <PropertyGroup>
+      <NoWarn>$(NoWarn);CS1591</NoWarn>
+    </PropertyGroup>
+  </Target>
+
+  <!-- Only the build sets this path. Inspection would otherwise report each finding a second time. -->
+  <ItemGroup Condition="'$(InitialiserOrder)' != ''">
+    <Analyzer Include="$(InitialiserOrder)" />
+  </ItemGroup>
+</Project>

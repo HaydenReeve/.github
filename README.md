@@ -20,6 +20,7 @@ These rules block a new finding in every project that doesn't already silence th
 - .NET's security, reliability, and usage rules apply, such as the ones against MD5 and `throw new Exception`.
 - A result or a value that nothing uses needs a discard, such as `_ = list.Remove(item);`.
 - An `async void` method must catch every exception and not throw it again, because one that escapes can stop the whole process.
+- Initialisers that take values in order from one source, such as two calls to `reader.ReadInt32()`, need a safe order. Set the values in the constructor's body, or mark the type with `[NoReorder]`. Cleanup can otherwise swap them, and the code still compiles.
 - Names, dead code, and layout follow the JetBrains settings.
 
 | Result | Outcome |
@@ -69,6 +70,9 @@ The check can miss some problems, and it can block a pull request that you expec
 - It overrides `EnableNETAnalyzers`, `EnforceCodeStyleInBuild`, and `GenerateDocumentationFile`, whatever a project sets them to. It doesn't override `NoWarn`, `RunAnalyzers`, `AnalysisMode`, or `AnalysisLevel`. A new line that turns rules off with one of these needs a written reason. The rules stay off when that line is already on the base branch, and the comment doesn't list it.
 - The rules that .NET turns off by default stay off, such as `CA2000` for an object that is never disposed.
 - The check doesn't see an exception that escapes an `async void` method past a `catch` with a `when` filter, or from an `await` inside a `catch` or `finally`. It also misses one that a helper method or `ExceptionDispatchInfo` throws again, and any that escapes an `async` lambda on an event.
+- The rule for initialisers that depend on their order is `HR0001`, and it goes by names. It knows methods such as `ReadInt32`, `Pop`, and `NextId`, and types whose name ends in a word such as `Reader`, `Stream`, or `Random`. It misses any other source, a call after `?.`, and a call inside a lambda that runs at once.
+- `[NoReorder]` comes from the `JetBrains.Annotations` package, or from a class of that name in that namespace. It doesn't stop cleanup from turning a field into the property that returns it. For such a field, the check asks for the constructor's body even when the type has the mark.
+- Rider and your own build don't show `HR0001`, because only the check loads it.
 - A project counts as a test project when `IsTestProject` or `IsTestingPlatformApplication` is `true`. `Microsoft.NET.Test.Sdk` sets the first and `Microsoft.Testing.Platform` the second. Any other project can set one to skip the rule for XML comments.
 - A pull request can weaken its own check, because GitHub runs the pull request's version of the workflow. The comment names each changed file in `.github/workflows/` and `.github/actions/`, but a changed workflow can also stop the comment. Read those files in the diff before you merge.
 - The check looks for suppressions in the added lines of `.cs`, `.csproj`, `.csproj.user`, `.props`, `.targets`, and `.rsp` files. It finds these:

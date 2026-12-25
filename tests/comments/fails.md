@@ -1,13 +1,13 @@
-## ❌ Code quality fails: 20 to fix
+## ❌ Code quality fails: 21 to fix
 
-[![errors: 0](https://img.shields.io/badge/errors-0-6e7781?labelColor=30363d&style=flat)](https://github.com/o/r/actions/runs/1) [![warnings: 19 +16](https://img.shields.io/badge/warnings-19%20%2B16-cf222e?labelColor=30363d&style=flat)](https://github.com/o/r/actions/runs/1) [![suggestions: 19 +16](https://img.shields.io/badge/suggestions-19%20%2B16-6e7781?labelColor=30363d&style=flat)](https://github.com/o/r/actions/runs/1)
+[![errors: 0](https://img.shields.io/badge/errors-0-6e7781?labelColor=30363d&style=flat)](https://github.com/o/r/actions/runs/1) [![warnings: 20 +17](https://img.shields.io/badge/warnings-20%20%2B17-cf222e?labelColor=30363d&style=flat)](https://github.com/o/r/actions/runs/1) [![suggestions: 20 +17](https://img.shields.io/badge/suggestions-20%20%2B17-6e7781?labelColor=30363d&style=flat)](https://github.com/o/r/actions/runs/1)
 
 ### Results
 
 > [!CAUTION]
-> **Blocks merging.** This pull request adds 17 findings and clears 1. A cleared finding doesn't make up for a new one. Fix every item marked ❌ to merge.
+> **Blocks merging.** This pull request adds 18 findings and clears 1. A cleared finding doesn't make up for a new one. Fix every item marked ❌ to merge.
 
-- ❌ **8 new compiler warnings**
+- ❌ **9 new compiler warnings**
   - [<code>Faults.cs:17</code>](https://github.com/o/r/blob/abcdef1234567/src/App/Faults.cs#L17) Missing XML comment for publicly visible type or member 'Faults.Undocumented()' <code>CS1591</code>
   - [<code>Faults.cs:24</code>](https://github.com/o/r/blob/abcdef1234567/src/App/Faults.cs#L24) Dereference of a possibly null reference. <code>CS8602</code>
   - [<code>Faults.cs:41</code>](https://github.com/o/r/blob/abcdef1234567/src/App/Faults.cs#L41) Unnecessary assignment of a value to 'length' (https://learn.microsoft.com/dotnet/fundamentals/code-analysis/style-rules/ide0059) <code>IDE0059</code>
@@ -16,6 +16,7 @@
   - [<code>Faults.cs:52</code>](https://github.com/o/r/blob/abcdef1234567/src/App/Faults.cs#L52) Forward the 'token' parameter to the 'CopyToAsync' method or pass in 'CancellationToken.None' explicitly to indicate intentionally not propagating the token (https://learn.microsoft.com/dotnet/fundamentals/code-analysis/quality-rules/ca2016) <code>CA2016</code>
   - [<code>Faults.cs:59</code>](https://github.com/o/r/blob/abcdef1234567/src/App/Faults.cs#L59) Exception type System.Exception is not sufficiently specific (https://learn.microsoft.com/dotnet/fundamentals/code-analysis/quality-rules/ca2201) <code>CA2201</code>
   - [<code>Old.cs:12</code>](https://github.com/o/r/blob/abcdef1234567/src/App/Old.cs#L12) Dereference of a possibly null reference. <code>CS8602</code>
+  - [<code>SaveHeader.cs:8</code>](https://github.com/o/r/blob/abcdef1234567/src/App/SaveHeader.cs#L8) 'floor' and 'version' take values from 'reader' in order, and cleanup can change that order. Check that each one still gets the right value. Then set them in the constructor's body, or mark 'SaveHeader' with \[NoReorder\]. <code>HR0001</code>
 - ❌ **7 new inspection warnings**
   - [<code>Faults.cs:13</code>](https://github.com/o/r/blob/abcdef1234567/src/App/Faults.cs#L13) Name 'badConstant' does not match rule 'constants\_should\_be\_snake\_case'. Suggested name is 'BAD\_CONSTANT'. <code>InconsistentNaming</code>
   - [<code>Faults.cs:27</code>](https://github.com/o/r/blob/abcdef1234567/src/App/Faults.cs#L27) Name 'lowerCase' does not match rule 'Methods'. Suggested name is 'LowerCase'. <code>InconsistentNaming</code>
@@ -62,7 +63,7 @@
 
 </details>
 
-<details><summary>16 new suggestions</summary>
+<details><summary>17 new suggestions</summary>
 
   - [<code>Faults.cs:11</code>](https://github.com/o/r/blob/abcdef1234567/src/App/Faults.cs#L11) Class 'Faults' is never used <code>UnusedType.Global</code>
   - [<code>Faults.cs:17</code>](https://github.com/o/r/blob/abcdef1234567/src/App/Faults.cs#L17) Method 'Undocumented' is never used <code>UnusedMember.Global</code>
@@ -74,7 +75,7 @@
   - [<code>Faults.cs:50</code>](https://github.com/o/r/blob/abcdef1234567/src/App/Faults.cs#L50) Method 'Reliability' is never used <code>UnusedMember.Global</code>
   - [<code>Faults.cs:50</code>](https://github.com/o/r/blob/abcdef1234567/src/App/Faults.cs#L50) Parameter 'token' is never used <code>UnusedParameter.Global</code>
   - [<code>Faults.cs:52</code>](https://github.com/o/r/blob/abcdef1234567/src/App/Faults.cs#L52) Method has overload with cancellation support <code>MethodSupportsCancellation</code>
-  - 6 more in the job log
+  - 7 more in the job log
 
 </details>
 
