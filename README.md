@@ -444,7 +444,7 @@ These folders contain the shared checks, the rules they apply, and the tests.
 - `vale/House/` holds the Vale package. Its folder and the released zip are both named `House`.
 - `vale/tests/` holds the tests of the package.
 - `.githooks/` holds the leak guard's script, its credential rules, and the git hooks.
-- `.github/pull_request_template.md` is the outline for a new pull request. GitHub uses it in each `HaydenReeve` repository that doesn't have its own.
+- `.github/` also holds the contributing guide, the security policy, the issue forms, and the pull request template. GitHub uses them in each `HaydenReeve` repository that doesn't have its own.
 - `.github/workflows/` holds the test workflows, the code quality, leak guard, prose quality, and issue prose workflows, and the release. A ruleset requires the `Unit tests` job by that name.
 
 ## Licence

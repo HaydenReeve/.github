@@ -1,0 +1,29 @@
+name: Bug
+description: Something doesn't work as you expected.
+labels: [bug]
+body:
+  - type: textarea
+    id: happened
+    attributes:
+      label: What happened?
+      description: Add the text of any error, a screenshot, or a log. Issues are public, so remove personal details first.
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: What did you expect?
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: How can I make it happen?
+      description: List the steps, starting from when you open the app or game.
+  - type: input
+    id: version
+    attributes:
+      label: Which version did you use?
+      description: Name the version of the project, and of the app or game it runs in. If you don't know, say when and where you downloaded it.
+    validations:
+      required: true
