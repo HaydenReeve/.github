@@ -70,6 +70,7 @@ class PullRequest:
             script = self.steps[step].replace("python3 ", f'"{Path(sys.executable).as_posix()}" ')
             done = subprocess.run(
                 [shutil.which("bash"), "-e", "-o", "pipefail", "-c", script],
+                check=False,
                 cwd=self.repository,
                 env=self.env,
                 stdout=subprocess.PIPE,

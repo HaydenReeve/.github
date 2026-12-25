@@ -93,20 +93,24 @@ def purge_steps(leaks: list[Leak], base: str) -> list[str]:
         steps += ["Revoke each credential first. Anyone may already have a copy, and a purge doesn't undo that."]
     if any(leak.place.startswith("file ") for leak in leaks):
         steps += [
-            "Find each numbered file. Its name holds a leak, so this comment can't show it. Count down the list "
-            "that `git show --remerge-diff --format= --name-only <commit>` prints."
+            (
+                "Find each numbered file. Its name holds a leak, so this comment can't show it. Count down the list "
+                "that `git show --remerge-diff --format= --name-only <commit>` prints."
+            )
         ]
     if commits:
         steps += [
-            "Rewrite the branch so that none of its commits contains the leak. A new commit that deletes the "
-            "text leaves it in the older one. These commands turn the branch into one new commit:\n\n"
-            "   ```sh\n"
-            "   git fetch origin\n"
-            f'   git reset --soft "$(git merge-base origin/{base} HEAD)"\n'
-            "   # Remove each leak from the files and stage them, then write a clean message.\n"
-            "   git commit\n"
-            "   git push --force-with-lease --force-if-includes\n"
-            "   ```\n"
+            (
+                "Rewrite the branch so that none of its commits contains the leak. A new commit that deletes the "
+                "text leaves it in the older one. These commands turn the branch into one new commit:\n\n"
+                "   ```sh\n"
+                "   git fetch origin\n"
+                f'   git reset --soft "$(git merge-base origin/{base} HEAD)"\n'
+                "   # Remove each leak from the files and stage them, then write a clean message.\n"
+                "   git commit\n"
+                "   git push --force-with-lease --force-if-includes\n"
+                "   ```\n"
+            )
         ]
     if title:
         steps += ["Edit the title."]
@@ -115,8 +119,10 @@ def purge_steps(leaks: list[Leak], base: str) -> list[str]:
     if (commits or title) and any(leak.rule != "credential" for leak in leaks):
         kept = " and ".join(["the old commits"] * commits + ["the old title"] * title)
         steps += [
-            f"GitHub keeps showing {kept}, even after this check passes. Its support team can "
-            f"[remove personal data]({PURGE_DOCS}), and it can decline."
+            (
+                f"GitHub keeps showing {kept}, even after this check passes. Its support team can "
+                f"[remove personal data]({PURGE_DOCS}), and it can decline."
+            )
         ]
     return [f"{number}. {step}" for number, step in enumerate(steps, 1)]
 
@@ -135,8 +141,10 @@ def markdown(new: Scan | None, old: Scan | None, exempt: set[str], base: str, ru
             "### Results",
             "",
             "> [!CAUTION]",
-            f"> **Blocks merging.** Open the [workflow run]({run}) and read "
-            "the output of the Check step from the top. The first error there says why.",
+            (
+                f"> **Blocks merging.** Open the [workflow run]({run}) and read "
+                "the output of the Check step from the top. The first error there says why."
+            ),
             "",
             *leak_lines(leaks, "❌ "),
             "",
@@ -155,10 +163,12 @@ def markdown(new: Scan | None, old: Scan | None, exempt: set[str], base: str, ru
             "",
             *purge_steps(leaks, base),
             "",
-            "If a match isn't a leak, "
-            "reword it. For a credential match, you can instead add an entry to the [shared gitleaks file]"
-            "(https://github.com/HaydenReeve/.github/blob/main/.githooks/gitleaks.toml), then update this "
-            "repository to the version that has it.",
+            (
+                "If a match isn't a leak, "
+                "reword it. For a credential match, you can instead add an entry to the [shared gitleaks file]"
+                "(https://github.com/HaydenReeve/.github/blob/main/.githooks/gitleaks.toml), then update this "
+                "repository to the version that has it."
+            ),
             "",
         ]
     elif updates:
@@ -203,13 +213,19 @@ def markdown(new: Scan | None, old: Scan | None, exempt: set[str], base: str, ru
     lines += fold(
         "What this check enforces",
         [
-            "- A user profile path, a drive path, an email address, or a credential fails the check. An address that "
-            "contains `noreply` passes, and so does the GitHub support address that Dependabot signs with.",
-            "- The check reads every commit of the pull request with its message and the names of its new files. It also "
-            "reads the pull request's title and description. A leak that a later commit deletes still fails.",
+            (
+                "- A user profile path, a drive path, an email address, or a credential fails the check. An address that "
+                "contains `noreply` passes, and so does the GitHub support address that Dependabot signs with."
+            ),
+            (
+                "- The check reads every commit of the pull request with its message and the names of its new files. It also "
+                "reads the pull request's title and description. A leak that a later commit deletes still fails."
+            ),
             "- Text that Dependabot wrote passes. A commit that anyone else adds to its branch must be clean.",
-            "- It can't find a private name, because a public check can't hold the list of them. The [local "
-            "hooks](https://github.com/HaydenReeve/.github/tree/main/.githooks) check those before each commit and push.",
+            (
+                "- It can't find a private name, because a public check can't hold the list of them. The [local "
+                "hooks](https://github.com/HaydenReeve/.github/tree/main/.githooks) check those before each commit and push."
+            ),
             "- It names the rule and the place of each leak, and never the text that matched.",
             "- Its script and rules are in [`HaydenReeve/.github`](https://github.com/HaydenReeve/.github).",
         ],

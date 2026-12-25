@@ -25,7 +25,7 @@ class Failed(Exception):
 
 def gh(*arguments: str, body: dict | None = None):
     run = subprocess.run(
-        ["gh", *arguments], input=json.dumps(body) if body else None, capture_output=True, encoding="utf-8"
+        ["gh", *arguments], check=False, input=json.dumps(body) if body else None, capture_output=True, encoding="utf-8"
     )
     if run.returncode:
         raise Failed(f"{run.stderr.strip()} {run.stdout.strip()}".strip())

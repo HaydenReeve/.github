@@ -204,6 +204,7 @@ class InitialiserOrderTests(unittest.TestCase):
         def build(project, *options):
             done = subprocess.run(
                 ["dotnet", "build", project, "-nodeReuse:false", "-v:quiet", "-p:UseSharedCompilation=false", *options],
+                check=False,
                 cwd=folder / "app",
                 capture_output=True,
                 encoding="utf-8",

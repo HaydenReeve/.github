@@ -16,29 +16,45 @@ from pull_request import ROOT, expected
 EMPTY = '{"runs": [{"results": []}]}'
 # What a build writes when a download fails, and then what it writes when something stops it.
 NO_RESULT = (
-    "/sdk/NuGet.targets(196,5): error : Failed to download package 'Some.Package.1.0.0' from "
-    "'https://api.nuget.org/some.package.1.0.0.nupkg'. [{root}/App.sln]\n"
-    "/sdk/NuGet.targets(196,5): error : Response status code does not indicate success: 503. [{root}/App.sln]\n",
-    "/sdk/NuGet.targets(196,5): error : The feed 'nuget.org' lists package 'Some.Package.1.0.0' but multiple "
-    "attempts to download the nupkg have failed. The feed is invalid, or packages were removed. [{root}/App.sln]\n",
-    "{root}/App.csproj : error NU1301: Unable to load the service index for source https://api.nuget.org/index.json. "
-    "[{root}/App.sln]\n",
-    '{root}/App.csproj : error : Could not resolve SDK "Some.Sdk".\n'
-    "{root}/App.csproj : error :   Failed to download package 'Some.Sdk.1.0.0' from 'https://api.nuget.org/some'.\n"
-    "{root}/App.csproj : error MSB4236: The SDK 'Some.Sdk/1.0.0' specified could not be found.\n",
-    "{root}/App.csproj : warning : Unable to load the service index for source https://api.nuget.org/index.json.\n"
-    "{root}/App.csproj : error MSB4236: The SDK 'Some.Sdk/1.0.0' specified could not be found.\n",
+    (
+        "/sdk/NuGet.targets(196,5): error : Failed to download package 'Some.Package.1.0.0' from "
+        "'https://api.nuget.org/some.package.1.0.0.nupkg'. [{root}/App.sln]\n"
+        "/sdk/NuGet.targets(196,5): error : Response status code does not indicate success: 503. [{root}/App.sln]\n"
+    ),
+    (
+        "/sdk/NuGet.targets(196,5): error : The feed 'nuget.org' lists package 'Some.Package.1.0.0' but multiple "
+        "attempts to download the nupkg have failed. The feed is invalid, or packages were removed. [{root}/App.sln]\n"
+    ),
+    (
+        "{root}/App.csproj : error NU1301: Unable to load the service index for source https://api.nuget.org/index.json. "
+        "[{root}/App.sln]\n"
+    ),
+    (
+        '{root}/App.csproj : error : Could not resolve SDK "Some.Sdk".\n'
+        "{root}/App.csproj : error :   Failed to download package 'Some.Sdk.1.0.0' from 'https://api.nuget.org/some'.\n"
+        "{root}/App.csproj : error MSB4236: The SDK 'Some.Sdk/1.0.0' specified could not be found.\n"
+    ),
+    (
+        "{root}/App.csproj : warning : Unable to load the service index for source https://api.nuget.org/index.json.\n"
+        "{root}/App.csproj : error MSB4236: The SDK 'Some.Sdk/1.0.0' specified could not be found.\n"
+    ),
     'MSBUILD : error MSB4166: Child node "2" exited prematurely. Shutting down.\n',
     '/sdk/Microsoft.CSharp.Core.targets(89,5): error MSB6006: "csc.dll" exited with code 137. [{root}/App.csproj]\n',
     "CSC : error CS0016: Could not write to output file 'A.dll' -- 'No space left on device' [{root}/App.csproj]\n",
-    "CSC : error CS8104: An error occurred while writing the output file: System.IO.IOException: No space left on "
-    "device. [{root}/App.csproj]\n",
+    (
+        "CSC : error CS8104: An error occurred while writing the output file: System.IO.IOException: No space left on "
+        "device. [{root}/App.csproj]\n"
+    ),
     "MSBUILD : error MSB4014: The build stopped unexpectedly because of an internal failure.\n",
-    "MSBUILD : error MSB5003: Failed to create a temporary file. Temporary files folder is full or its path is "
-    "incorrect. No space left on device\n",
+    (
+        "MSBUILD : error MSB5003: Failed to create a temporary file. Temporary files folder is full or its path is "
+        "incorrect. No space left on device\n"
+    ),
     # The next project then can't find what the first one didn't write.
-    '/sdk/Microsoft.Common.targets(5,5): error MSB3021: Unable to copy file "A.dll". No space left on device\n'
-    "CSC : error CS0006: Metadata file 'A.dll' could not be found [{root}/App.csproj]\n",
+    (
+        '/sdk/Microsoft.Common.targets(5,5): error MSB3021: Unable to copy file "A.dll". No space left on device\n'
+        "CSC : error CS0006: Metadata file 'A.dll' could not be found [{root}/App.csproj]\n"
+    ),
 )
 
 

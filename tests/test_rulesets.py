@@ -12,7 +12,7 @@ from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).parents[1] / "src"))
 
-import rulesets  # noqa: E402
+import rulesets
 
 OWNER, ACTIONS = "HaydenReeve", 15368
 ADMINS = {"actor_id": 5, "actor_type": "RepositoryRole"}

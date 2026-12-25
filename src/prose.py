@@ -111,6 +111,7 @@ def run_vale(out: Path, folder: str, config: str, result: str) -> None:
     def run() -> tuple[subprocess.CompletedProcess[str], list[dict]]:
         done = subprocess.run(
             ["vale", "--no-global", "--no-exit", "--output=JSON", "--config", str(out / config), "."],
+            check=False,
             cwd=out / folder,
             capture_output=True,
             encoding="utf-8",
@@ -243,19 +244,31 @@ def results(verdict: Verdict, context: Context) -> list[str]:
 
 def markdown(verdict: Verdict | None, context: Context, error: str = "") -> str:
     enforces = [
-        "- A new error or warning in a Markdown file, a code comment, the title, or the description fails the check. "
-        "So does a new suppression without a reason. Suggestions never block.",
-        "- The check runs the same rules on the base branch and on the pull request. A finding that is on both never "
-        "blocks, even when its line moves. If you edit the text that a rule flags, the finding counts as new.",
-        "- To silence a wrong finding, put `<!-- vale Style.Rule = NO -->` above the text and "
-        "`<!-- vale Style.Rule = YES -->` below it. Give the reason in three words or more, in a comment beside the "
-        "first one. This doesn't work in the title or the description.",
-        "- After you edit the title or the description, the check runs again. It doesn't read either one in a pull "
-        "request from Dependabot.",
-        "- Each badge shows the total for the repository, the title, and the description, then any change from the base "
-        "branch.",
-        "- The rules are in [`HaydenReeve/.github`](https://github.com/HaydenReeve/.github#prose-rules). The "
-        "repository's own `.vale.ini` can change them, or exempt files.",
+        (
+            "- A new error or warning in a Markdown file, a code comment, the title, or the description fails the check. "
+            "So does a new suppression without a reason. Suggestions never block."
+        ),
+        (
+            "- The check runs the same rules on the base branch and on the pull request. A finding that is on both never "
+            "blocks, even when its line moves. If you edit the text that a rule flags, the finding counts as new."
+        ),
+        (
+            "- To silence a wrong finding, put `<!-- vale Style.Rule = NO -->` above the text and "
+            "`<!-- vale Style.Rule = YES -->` below it. Give the reason in three words or more, in a comment beside the "
+            "first one. This doesn't work in the title or the description."
+        ),
+        (
+            "- After you edit the title or the description, the check runs again. It doesn't read either one in a pull "
+            "request from Dependabot."
+        ),
+        (
+            "- Each badge shows the total for the repository, the title, and the description, then any change from the base "
+            "branch."
+        ),
+        (
+            "- The rules are in [`HaydenReeve/.github`](https://github.com/HaydenReeve/.github#prose-rules). The "
+            "repository's own `.vale.ini` can change them, or exempt files."
+        ),
     ]
     if verdict is None:
         return "\n".join(
@@ -267,9 +280,11 @@ def markdown(verdict: Verdict | None, context: Context, error: str = "") -> str:
                 "### Results",
                 "",
                 "> [!CAUTION]",
-                "> **Blocks merging.** Run the job again, because a failed download "
-                f"can cause this. If it fails again, open the [workflow run]({context.run}) and read its output from the "
-                "top. The first error there says why.",
+                (
+                    "> **Blocks merging.** Run the job again, because a failed download "
+                    f"can cause this. If it fails again, open the [workflow run]({context.run}) and read its output from the "
+                    "top. The first error there says why."
+                ),
                 *[f">\n> Vale's error: <code>{text(error)}</code>"] * bool(error),
                 "",
                 *details(compare(Side([]), Side([]), Change()), context, enforces),
@@ -348,9 +363,11 @@ def issue(out: Path) -> int:
                     "",
                     *finding_lines([placed(finding) for finding in found], run_context("")),
                     "",
-                    "<sub>Edit the issue to run the check again. The check removes this comment when nothing is left to fix, "
-                    "and also when a run fails. · [The rules](https://github.com/HaydenReeve/.github#prose-rules) · "
-                    f"[Workflow run]({run_page()})</sub>",
+                    (
+                        "<sub>Edit the issue to run the check again. The check removes this comment when nothing is left to fix, "
+                        "and also when a run fails. · [The rules](https://github.com/HaydenReeve/.github#prose-rules) · "
+                        f"[Workflow run]({run_page()})</sub>"
+                    ),
                     "",
                 ]
             ),

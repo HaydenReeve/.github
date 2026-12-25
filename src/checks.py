@@ -616,9 +616,11 @@ def results(verdict: Verdict, new: list[Finding], context: Context) -> list[str]
         if tool == CLEANUP:
             lines += [
                 "",
-                "  These commands clean up the whole solution, including files that were untidy before this "
-                "pull request. Commit only the files listed above. The job log lists every file and shows each "
-                "change.",
+                (
+                    "  These commands clean up the whole solution, including files that were untidy before this "
+                    "pull request. Commit only the files listed above. The job log lists every file and shows each "
+                    "change."
+                ),
                 "",
                 "  ```sh",
                 "  dotnet tool restore",
@@ -669,8 +671,10 @@ def unchecked(change: Change, context: Context) -> list[str]:
             f"- ❌ **{plural(len(change.unexplained), 'new suppression')} without a reason**",
             *suppression_lines(change.unexplained, context),
             "",
-            "  Write the reason in three words or more, in a comment on the same line or directly above. An "
-            "attribute can hold it in `Justification`.",
+            (
+                "  Write the reason in three words or more, in a comment on the same line or directly above. An "
+                "attribute can hold it in `Justification`."
+            ),
             "",
         ]
     return lines
@@ -684,8 +688,10 @@ def to_read(change: Change, context: Context) -> list[str]:
             f"- **{plural(len(change.checks), 'changed check file')}**",
             *capped([f"  - <code>{text(path)}</code>" for path in change.checks]),
             "",
-            "  A pull request runs its own version of these files, so a change here can weaken this check or any "
-            "other.",
+            (
+                "  A pull request runs its own version of these files, so a change here can weaken this check or any "
+                "other."
+            ),
             "",
         ]
     if explained:
@@ -801,9 +807,11 @@ def markdown(verdict: Verdict, context: Context) -> str:
                 "The base branch's build didn't finish, so the check can't tell which findings are new."
                 if verdict.base_missing
                 else "The badges above name each tool that did not finish.",
-                "Run the job again, because a failed download can cause this. If it fails again, open the "
-                f"[workflow run]({context.run}) and read the output of the Check step from the top. The first "
-                "error there says why.",
+                (
+                    "Run the job again, because a failed download can cause this. If it fails again, open the "
+                    f"[workflow run]({context.run}) and read the output of the Check step from the top. The first "
+                    "error there says why."
+                ),
                 *["Fix every item marked ❌ too."] * bool(verdict.to_fix),
             ]
         else:
@@ -852,8 +860,10 @@ def markdown(verdict: Verdict, context: Context) -> str:
                         "- Each badge shows the total for every file that the check read, then any change from the base branch. "
                         "Suggestions never block."
                     ),
-                    "- Inspection runs `jb inspectcode`. The rules are in "
-                    "[`HaydenReeve/.github`](https://github.com/HaydenReeve/.github).",
+                    (
+                        "- Inspection runs `jb inspectcode`. The rules are in "
+                        "[`HaydenReeve/.github`](https://github.com/HaydenReeve/.github)."
+                    ),
                 ],
             ),
         ]

@@ -92,8 +92,10 @@ def markdown(tests: Tests, command: str, sha: str, run: str) -> str:
             "### Results",
             "",
             "> [!CAUTION]",
-            "> **Tests that don't run block merging.** An earlier step of "
-            f"the job failed. Open the [workflow run]({run}) and read the first error there.",
+            (
+                "> **Tests that don't run block merging.** An earlier step of "
+                f"the job failed. Open the [workflow run]({run}) and read the first error there."
+            ),
             "",
         ]
     elif tests.failed:
@@ -116,8 +118,10 @@ def markdown(tests: Tests, command: str, sha: str, run: str) -> str:
             "### Results",
             "",
             "> [!CAUTION]",
-            "> **A run without a passing test blocks merging.** The command "
-            "finished without an error, but its output doesn't report a test that passed.",
+            (
+                "> **A run without a passing test blocks merging.** The command "
+                "finished without an error, but its output doesn't report a test that passed."
+            ),
             "",
             *output,
             "",
@@ -139,11 +143,15 @@ def markdown(tests: Tests, command: str, sha: str, run: str) -> str:
         "What this check enforces",
         [
             "- A failing test blocks merging, even when the same test fails on the base branch.",
-            "- The check also fails when an earlier step of the job fails, when the command stops with an error, or when "
-            "no test passes.",
+            (
+                "- The check also fails when an earlier step of the job fails, when the command stops with an error, or when "
+                "no test passes."
+            ),
             "- A pull request that changes only Markdown outside a `tests` folder passes without a run.",
-            "- The check is in [`HaydenReeve/.github`](https://github.com/HaydenReeve/.github). This repository's workflow "
-            "sets up the tools.",
+            (
+                "- The check is in [`HaydenReeve/.github`](https://github.com/HaydenReeve/.github). This repository's workflow "
+                "sets up the tools."
+            ),
         ],
     )
     return "\n".join(

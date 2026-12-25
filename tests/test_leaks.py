@@ -18,7 +18,7 @@ GUARD = ROOT / ".githooks" / "leakguard.ps1"
 ACTION = ROOT / "actions" / "leak-guard" / "action.yml"
 sys.path.insert(0, str(MODULE.parent))
 
-from leaks import DEPENDABOT, Leak, Scan, markdown, read_scan  # noqa: E402
+from leaks import DEPENDABOT, Leak, Scan, markdown, read_scan
 
 RUN = "https://github.com/o/r/actions/runs/1"
 # Each leak is in two parts, so this file holds none.
@@ -83,6 +83,7 @@ class RepositoryTest(unittest.TestCase):
     def run_git(self, *command):
         return subprocess.run(
             ["git", *command],
+            check=False,
             cwd=self.repository,
             env=self.env,
             stdout=subprocess.PIPE,
@@ -280,7 +281,7 @@ class HookTests(RepositoryTest):
 class PullRequestTests(RepositoryTest):
     """Runs the action's scan and its report on a pull request from `feature` to `main`."""
 
-    SCAN = textwrap.dedent(re.search(r"- name: Scan\n.*?run: \|\n(.*?)\n\n", ACTION.read_text("utf-8"), re.S)[1])
+    SCAN = textwrap.dedent(re.search(r"- name: Scan\n.*?run: \|\n(.*?)\n\n", ACTION.read_text("utf-8"), re.DOTALL)[1])
 
     def setUp(self):
         super().setUp()
@@ -301,13 +302,14 @@ class PullRequestTests(RepositoryTest):
         (self.out / "text").write_text(f"{title}\n{description}\n", encoding="utf-8")
         self.git("switch", "-q", "--detach", "main")
         self.git("merge", "-q", "--no-ff", "-m", "Merged", "feature")
-        subprocess.run([shutil.which("bash"), "-e", "-c", self.SCAN], cwd=self.repository, env=self.env)
+        subprocess.run([shutil.which("bash"), "-e", "-c", self.SCAN], check=False, cwd=self.repository, env=self.env)
         self.git("switch", "-q", "feature")
         return self.report(author)
 
     def report(self, author):
         run = subprocess.run(
             [sys.executable, str(MODULE)],
+            check=False,
             cwd=self.repository,
             env=self.env | {"AUTHOR": author},
             capture_output=True,
@@ -416,6 +418,7 @@ class ScanTests(RepositoryTest):
     def scan(self, commits):
         run = subprocess.run(
             ["pwsh", "-NoProfile", "-File", str(GUARD), "ci", commits],
+            check=False,
             cwd=self.repository,
             env=self.env,
             stdout=subprocess.PIPE,
