@@ -1,0 +1,10 @@
+# An em dash in text. This rule replaces RedHat.EmDash, which reads the raw file, so it also flags strings in code and text
+# in backticks.
+extends: existence
+message: "Replace the em dash with a comma, a colon, or a full stop."
+level: warning
+scope: text
+nonword: true
+tokens:
+  # The lookbehind skips a dash that starts a line, such as the one before the speaker of a quote.
+  - '(?<!^)—'

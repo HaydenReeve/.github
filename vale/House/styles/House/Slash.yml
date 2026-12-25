@@ -1,0 +1,18 @@
+# A slash that stands in for a word, such as "red/green". This rule replaces RedHat.Slash, which also flags pull request
+# numbers and paths, such as `owner/repo#1` and `docs/file-specs.md`. A name such as `owner/repo` looks the same as
+# "red/green", so it needs backticks.
+extends: existence
+message: "Replace the slash in '%s' with 'or' or 'and'. If it's a name or a path, put it in backticks instead."
+level: warning
+# This scope leaves out the alt text of an image, where backticks do nothing.
+scope: sentence
+tokens:
+  # The lookarounds skip a path with a file extension or a third part, and a name before `#1` or `@v1`.
+  - '(?<!\.|/[\w.-]*)\w+/\w+(?![\w.-]*[#/@]|[\w-]*\.\w)'
+exceptions:
+  - '\d+/\d+'
+  - '[KMGT][Bb]/s'
+  # These terms need their slash. `C/C` is the start of `C/C++`.
+  - '(?i)(?:A/B|C/C|CI/CD|I/O|N/A|Q/A|HTTP/HTTPS|SSL/TLS|TCP/IP)'
+  - '(?i)(?:active/active|active/passive|client/server|input/output|key/value|min/max|publish/subscribe|read/write)'
+  - '(?i)(?:source/destination|stop/start|upstream/downstream)'

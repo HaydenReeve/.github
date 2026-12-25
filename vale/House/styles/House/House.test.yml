@@ -59,3 +59,43 @@
 
     Co-Authored-By: Claude
   want: ''
+- name: flags a slash that means "or"
+  rule: Slash.yml
+  input: Pick blue and/or red/green.
+  want: |
+    1:11:House.Slash:Replace the slash in 'and/or' with 'or' or 'and'. If it's a name or a path, put it in backticks instead.
+    1:18:House.Slash:Replace the slash in 'red/green' with 'or' or 'and'. If it's a name or a path, put it in backticks instead.
+- name: passes a pull request number, a version, and a path
+  rule: Slash.yml
+  input: |
+    See HaydenReeve/vale-plainsong#12, actions/checkout@v7, and .github/workflows.
+    See actions/prose-quality/run, docs/file-specs.md, and src/checks.py:224.
+  want: ''
+- name: passes common terms that have a slash
+  rule: Slash.yml
+  input: Read/write access to the C/C++ logs is 5 Mb/s, 24/7.
+  want: ''
+- name: flags an em dash in a sentence, a heading, and a table
+  rule: EmDash.yml
+  input: |
+    # A title — and more
+
+    A lead — and more.
+
+    | Name | Notes |
+    | --- | --- |
+    | One — two | — |
+  want: |
+    1:11:House.EmDash:Replace the em dash with a comma, a colon, or a full stop.
+    3:8:House.EmDash:Replace the em dash with a comma, a colon, or a full stop.
+    7:7:House.EmDash:Replace the em dash with a comma, a colon, or a full stop.
+- name: passes an em dash before the speaker of a quote
+  rule: EmDash.yml
+  input: |
+    > A quote.
+    >
+    > — A reader
+
+    > Another quote.
+    > — A reader
+  want: ''
