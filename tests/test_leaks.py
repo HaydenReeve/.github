@@ -35,8 +35,21 @@ KEY_HEADER = "-----BEGIN PRIVATE" + " KEY-----"
 TERM = "Zanzibarkley"
 USER, MACHINE, NAME, ADDRESS = "wrenlogin", "WRENBOX-77", "Wren Okonkwo", "wren@okonkwo" + ".example"
 HANDLE = "WrenOkonkwo"
-PRIVATE = (PROFILE, WINDOWS_PROFILE, DRIVE, EMAIL, TOKEN, SPACED_TOKEN, TILDE_TOKEN, DOTTED_TOKEN, TERM, USER, MACHINE,
-           *NAME.split(), ADDRESS)
+PRIVATE = (
+    PROFILE,
+    WINDOWS_PROFILE,
+    DRIVE,
+    EMAIL,
+    TOKEN,
+    SPACED_TOKEN,
+    TILDE_TOKEN,
+    DOTTED_TOKEN,
+    TERM,
+    USER,
+    MACHINE,
+    *NAME.split(),
+    ADDRESS,
+)
 # Each of these once switched the credential rule off.
 SILENCERS = {".gitleaks.toml": "", ".gitleaksignore": "key.txt:github-pat:1\n"}
 SILENCED_TOKEN = f"{TOKEN} # gitleaks:allow\n"
@@ -50,8 +63,13 @@ class RepositoryTest(unittest.TestCase):
         self.repository, self.config = self.temp / "repository", self.temp / "gitconfig"
         self.repository.mkdir()
         self.env = {name: value for name, value in os.environ.items() if not name.startswith(("GIT_", "GITLEAKS_"))}
-        self.env |= {"USERNAME": USER, "USER": USER, "COMPUTERNAME": MACHINE, "GIT_CONFIG_NOSYSTEM": "1",
-                     "GIT_CONFIG_GLOBAL": str(self.config)}
+        self.env |= {
+            "USERNAME": USER,
+            "USER": USER,
+            "COMPUTERNAME": MACHINE,
+            "GIT_CONFIG_NOSYSTEM": "1",
+            "GIT_CONFIG_GLOBAL": str(self.config),
+        }
         self.configure("user.name", NAME)
         self.configure("user.email", ADDRESS)
         self.configure("core.autocrlf", "false")
@@ -63,8 +81,14 @@ class RepositoryTest(unittest.TestCase):
         subprocess.run(["git", "config", "--file", self.config, *setting], check=True)
 
     def run_git(self, *command):
-        return subprocess.run(["git", *command], cwd=self.repository, env=self.env, stdout=subprocess.PIPE,
-                              stderr=subprocess.STDOUT, encoding="utf-8")
+        return subprocess.run(
+            ["git", *command],
+            cwd=self.repository,
+            env=self.env,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.STDOUT,
+            encoding="utf-8",
+        )
 
     def git(self, *command):
         run = self.run_git(*command)
@@ -118,25 +142,64 @@ class HookTests(RepositoryTest):
 
     def test_refuses_a_commit_with_a_leak(self):
         before = self.git("rev-parse", "HEAD")
-        self.stage({
-            "a.txt": "\n".join((TERM.upper(), PROFILE, DRIVE, EMAIL, USER, MACHINE.lower(), NAME.split()[1], ADDRESS,
-                                f"{HANDLE} Okonkwo")),
-            "key.txt": SILENCED_TOKEN, **SILENCERS, f"{TERM}/empty.txt": "", f"{TERM}/plan b.txt": f"one\n{DRIVE}\n",
-            f"mail/{EMAIL}": "", f"{SPACED_TOKEN}.txt": f"{DRIVE}\n", f"{PROFILE[1:]}/b.txt": "",
-            f"{TILDE_TOKEN}.txt": f"{DRIVE}\n", "old.txt": None, f"to {TERM.lower()}.txt": "a file to rename\n"})
+        self.stage(
+            {
+                "a.txt": "\n".join(
+                    (
+                        TERM.upper(),
+                        PROFILE,
+                        DRIVE,
+                        EMAIL,
+                        USER,
+                        MACHINE.lower(),
+                        NAME.split()[1],
+                        ADDRESS,
+                        f"{HANDLE} Okonkwo",
+                    )
+                ),
+                "key.txt": SILENCED_TOKEN,
+                **SILENCERS,
+                f"{TERM}/empty.txt": "",
+                f"{TERM}/plan b.txt": f"one\n{DRIVE}\n",
+                f"mail/{EMAIL}": "",
+                f"{SPACED_TOKEN}.txt": f"{DRIVE}\n",
+                f"{PROFILE[1:]}/b.txt": "",
+                f"{TILDE_TOKEN}.txt": f"{DRIVE}\n",
+                "old.txt": None,
+                f"to {TERM.lower()}.txt": "a file to rename\n",
+            }
+        )
         # Windows can't have this file on disk, but a commit from another system can hold it.
         blob = self.git("rev-parse", ":key.txt")
         self.git("-c", "core.protectNTFS=false", "update-index", "--add", "--cacheinfo", f"100644,{blob},x/{DRIVE}\\y")
         run = self.run_git("commit", "-m", "Added files")
         self.assert_refused(
-            run, "denylist a.txt:1", "profile-path a.txt:2", "drive-path a.txt:3", "email a.txt:4", "identity a.txt:5",
-            "identity a.txt:6", "identity a.txt:7", "email a.txt:8", "identity a.txt:8", "identity a.txt:9",
+            run,
+            "denylist a.txt:1",
+            "profile-path a.txt:2",
+            "drive-path a.txt:3",
+            "email a.txt:4",
+            "identity a.txt:5",
+            "identity a.txt:6",
+            "identity a.txt:7",
+            "email a.txt:8",
+            "identity a.txt:8",
+            "identity a.txt:9",
             "credential key.txt:1",
             # The names in Git's order: the two silencers, the folder's two files, `a.txt`, and so on.
-            "denylist file name:3", "denylist file name:4", "drive-path file 4:2", "profile-path file name:6",
-            "email file name:8", "credential file name:9", "drive-path file 9:1", "denylist file name:10",
-            "drive-path file name:11", "credential file 11:1",
-            "credential file name:12", "drive-path file 12:1")
+            "denylist file name:3",
+            "denylist file name:4",
+            "drive-path file 4:2",
+            "profile-path file name:6",
+            "email file name:8",
+            "credential file name:9",
+            "drive-path file 9:1",
+            "denylist file name:10",
+            "drive-path file name:11",
+            "credential file 11:1",
+            "credential file name:12",
+            "drive-path file 12:1",
+        )
         self.assert_nothing_private(run.stdout)
         # Git gives the hook another index when the commit names its files.
         run = self.run_git("commit", "-m", "Added a key", "--", "key.txt")
@@ -144,16 +207,27 @@ class HookTests(RepositoryTest):
         self.assertEqual(self.git("rev-parse", "HEAD"), before)
 
     def test_refuses_a_push_with_a_leak(self):
-        first = self.commit(f"Added files\n\nFor {TERM}", {
-            "key.txt": SILENCED_TOKEN, **SILENCERS, f"{TERM}.txt": "", f"z{TOKEN}.txt": "one\n"})
-        second = self.commit(f"Changed the files\n\nUses {SPACED_TOKEN}.\n[And {DOTTED_TOKEN}.]", {
-            "key.txt": None, f"{TERM}.txt": None, f"z{TOKEN}.txt": f"{DRIVE}\n"})
+        first = self.commit(
+            f"Added files\n\nFor {TERM}",
+            {"key.txt": SILENCED_TOKEN, **SILENCERS, f"{TERM}.txt": "", f"z{TOKEN}.txt": "one\n"},
+        )
+        second = self.commit(
+            f"Changed the files\n\nUses {SPACED_TOKEN}.\n[And {DOTTED_TOKEN}.]",
+            {"key.txt": None, f"{TERM}.txt": None, f"z{TOKEN}.txt": f"{DRIVE}\n"},
+        )
         run = self.run_git("push", "origin", f"HEAD:refs/heads/wren/{TERM.lower()}")
         self.assert_refused(
-            run, f"credential {first}:key.txt:1", f"denylist {first}:file name:3", f"denylist {first}:message:3",
-            f"credential {first}:file name:5", f"drive-path {second}:file 3:1", f"credential {second}:message:3",
+            run,
+            f"credential {first}:key.txt:1",
+            f"denylist {first}:file name:3",
+            f"denylist {first}:message:3",
+            f"credential {first}:file name:5",
+            f"drive-path {second}:file 3:1",
+            f"credential {second}:message:3",
             f"credential {second}:message:4",
-            f"denylist {second}:branch name:1", f"identity {second}:branch name:1")
+            f"denylist {second}:branch name:1",
+            f"identity {second}:branch name:1",
+        )
         self.assert_nothing_private("\n".join(line for line in run.stdout.splitlines() if line.startswith("leakguard")))
         self.assertEqual(self.git("ls-remote", "origin"), "")
 
@@ -163,11 +237,22 @@ class HookTests(RepositoryTest):
         """
         with (self.hooks / "gitleaks.toml").open("a") as rules:
             rules.write(f"\n[[allowlists]]\nregexes = ['{TOKEN}']\n")
-        self.stage({"a.txt": f"By {HANDLE}\nnoreply@github.com\nsrc/home/page and https://example.com/a\n{TOKEN}\n",
-                    "icon@2x.png": "", "patches/lodash@4.17.21.patch": "", "home/index.html": "",
-                    "users/api/views.py": "", "src/home/about/index.ts": ""})
-        self.git("commit", "-m", f"Changed a file for {HANDLE}\n\nThe guide says why this line in a file is a leak, "
-                 f"and what to do about it:\n{KEY_HEADER}")
+        self.stage(
+            {
+                "a.txt": f"By {HANDLE}\nnoreply@github.com\nsrc/home/page and https://example.com/a\n{TOKEN}\n",
+                "icon@2x.png": "",
+                "patches/lodash@4.17.21.patch": "",
+                "home/index.html": "",
+                "users/api/views.py": "",
+                "src/home/about/index.ts": "",
+            }
+        )
+        self.git(
+            "commit",
+            "-m",
+            f"Changed a file for {HANDLE}\n\nThe guide says why this line in a file is a leak, "
+            f"and what to do about it:\n{KEY_HEADER}",
+        )
         self.git("push", "origin", f"HEAD:refs/heads/{HANDLE.lower()}/notes")
         self.assertIn(f"refs/heads/{HANDLE.lower()}/notes", self.git("ls-remote", "origin"))
         # An old leak on the remote doesn't block a later push.
@@ -201,9 +286,15 @@ class PullRequestTests(RepositoryTest):
         super().setUp()
         self.out = self.temp / "leak-guard"
         self.out.mkdir()
-        self.env |= {"RUNNER_TEMP": self.temp.as_posix(), "GITHUB_ACTION_PATH": ACTION.parent.as_posix(),
-                     "GITHUB_RUN_ID": "1", "GITHUB_SERVER_URL": "https://github.com", "GITHUB_REPOSITORY": "o/r",
-                     "GITHUB_BASE_REF": "main", "GITHUB_STEP_SUMMARY": str(self.temp / "summary.md")}
+        self.env |= {
+            "RUNNER_TEMP": self.temp.as_posix(),
+            "GITHUB_ACTION_PATH": ACTION.parent.as_posix(),
+            "GITHUB_RUN_ID": "1",
+            "GITHUB_SERVER_URL": "https://github.com",
+            "GITHUB_REPOSITORY": "o/r",
+            "GITHUB_BASE_REF": "main",
+            "GITHUB_STEP_SUMMARY": str(self.temp / "summary.md"),
+        }
 
     def check(self, title="Added a page", description="", author="someone"):
         """Scans the merge commit, and gives the verdict and the comment."""
@@ -215,8 +306,13 @@ class PullRequestTests(RepositoryTest):
         return self.report(author)
 
     def report(self, author):
-        run = subprocess.run([sys.executable, str(MODULE)], cwd=self.repository, env=self.env | {"AUTHOR": author},
-                             capture_output=True, encoding="utf-8")
+        run = subprocess.run(
+            [sys.executable, str(MODULE)],
+            cwd=self.repository,
+            env=self.env | {"AUTHOR": author},
+            capture_output=True,
+            encoding="utf-8",
+        )
         comment = (self.out / "comment.md").read_text(encoding="utf-8")
         self.assert_nothing_private(comment + run.stdout + run.stderr)
         return run.returncode == 0, comment
@@ -226,21 +322,35 @@ class PullRequestTests(RepositoryTest):
         self.assertEqual([line for line in comment.splitlines() if re.match(r"- (❌ )?\*\*|  - ", line)], list(lines))
 
     def test_a_leak_anywhere_fails(self):
-        first = self.commit("Added a page", {"page.md": f"one\nsee {PROFILE}\n", f"{EMAIL}/b.txt": f"{DRIVE}\n",
-                                             f"c{WINDOWS_PROFILE[2:]}/b.txt".replace("\\", "/"): ""})
+        first = self.commit(
+            "Added a page",
+            {
+                "page.md": f"one\nsee {PROFILE}\n",
+                f"{EMAIL}/b.txt": f"{DRIVE}\n",
+                f"c{WINDOWS_PROFILE[2:]}/b.txt".replace("\\", "/"): "",
+            },
+        )
         self.commit("Removed the page", {"page.md": None})
         third = self.commit(f"Added a key\n\n{TOKEN}", {"key.txt": SILENCED_TOKEN, **SILENCERS})
         passes, comment = self.check(f"Moved {WINDOWS_PROFILE}", f"Hello\n{EMAIL}\n{TOKEN}")
         self.assertFalse(passes)
         self.assertIn("## ❌ Leak guard fails: 9 to purge", comment)
         self.assert_lists(
-            comment, "- ❌ **3 credentials**", f"  - Commit <code>{third}</code>, <code>key.txt:1</code>",
-            f"  - Commit <code>{third}</code>, line 3 of its message", "  - Line 3 of the description",
-            "- ❌ **3 user profile paths**", f"  - Commit <code>{first}</code>, <code>page.md:2</code>",
-            f"  - Commit <code>{first}</code>, the name of file 1", "  - The title",
-            "- ❌ **1 drive path**", f"  - Commit <code>{first}</code>, <code>file 3:1</code>",
-            "- ❌ **2 email addresses**", f"  - Commit <code>{first}</code>, the name of file 3",
-            "  - Line 2 of the description")
+            comment,
+            "- ❌ **3 credentials**",
+            f"  - Commit <code>{third}</code>, <code>key.txt:1</code>",
+            f"  - Commit <code>{third}</code>, line 3 of its message",
+            "  - Line 3 of the description",
+            "- ❌ **3 user profile paths**",
+            f"  - Commit <code>{first}</code>, <code>page.md:2</code>",
+            f"  - Commit <code>{first}</code>, the name of file 1",
+            "  - The title",
+            "- ❌ **1 drive path**",
+            f"  - Commit <code>{first}</code>, <code>file 3:1</code>",
+            "- ❌ **2 email addresses**",
+            f"  - Commit <code>{first}</code>, the name of file 3",
+            "  - Line 2 of the description",
+        )
         self.assertIn("1. Revoke each credential first.", comment)
         self.assertIn("2. Find each numbered file.", comment)
 
@@ -254,13 +364,17 @@ class PullRequestTests(RepositoryTest):
         self.assertIn("## ✅ Leak guard passes: nothing to purge", comment)
         self.assertIn("<summary>1 leak from before this pull request</summary>", comment)
         self.assert_lists(
-            comment, "- **1 user profile path**", f"  - Commit <code>{old}</code>, <code>old.txt:1</code>")
+            comment, "- **1 user profile path**", f"  - Commit <code>{old}</code>, <code>old.txt:1</code>"
+        )
 
     def test_only_dependabot_may_leak_on_its_branch(self):
         """A bump quotes release notes, which hold other people's addresses."""
-        dependabot = {"GIT_AUTHOR_NAME": DEPENDABOT, "GIT_COMMITTER_NAME": "GitHub",
-                      "GIT_AUTHOR_EMAIL": "49699333+dependabot[bot]@users.noreply.github.com",
-                      "GIT_COMMITTER_EMAIL": "noreply@github.com"}
+        dependabot = {
+            "GIT_AUTHOR_NAME": DEPENDABOT,
+            "GIT_COMMITTER_NAME": "GitHub",
+            "GIT_AUTHOR_EMAIL": "49699333+dependabot[bot]@users.noreply.github.com",
+            "GIT_COMMITTER_EMAIL": "noreply@github.com",
+        }
         person = self.env
         self.env = person | dependabot
         bump = self.commit(f"Bump a check\n\nThanks to {EMAIL}", {"a.txt": "two\n"})
@@ -276,9 +390,13 @@ class PullRequestTests(RepositoryTest):
         self.assertFalse(passes)
         self.assertIn("## ❌ Leak guard fails: 1 to purge", comment)
         self.assert_lists(
-            comment, "- ❌ **1 credential**", f"  - Commit <code>{fix}</code>, <code>key.txt:1</code>",
-            "- **2 email addresses**", f"  - Commit <code>{bump}</code>, line 3 of its message",
-            "  - Line 1 of the description")
+            comment,
+            "- ❌ **1 credential**",
+            f"  - Commit <code>{fix}</code>, <code>key.txt:1</code>",
+            "- **2 email addresses**",
+            f"  - Commit <code>{bump}</code>, line 3 of its message",
+            "  - Line 1 of the description",
+        )
 
         self.git("reset", "-q", "--hard", bump)
         self.git("commit", "-q", "--amend", "--no-edit")
@@ -296,20 +414,38 @@ class ScanTests(RepositoryTest):
     """Text that once hid a leak, or that once blocked with no leak in it."""
 
     def scan(self, commits):
-        run = subprocess.run(["pwsh", "-NoProfile", "-File", str(GUARD), "ci", commits], cwd=self.repository,
-                             env=self.env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, encoding="utf-8")
+        run = subprocess.run(
+            ["pwsh", "-NoProfile", "-File", str(GUARD), "ci", commits],
+            cwd=self.repository,
+            env=self.env,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.STDOUT,
+            encoding="utf-8",
+        )
         scan = read_scan(run.stdout)
         self.assertIsNotNone(scan, run.stdout)
         return [(leak.rule, leak.commit, leak.place, leak.line) for leak in scan.leaks]
 
     def test_nothing_in_a_file_hides_a_leak(self):
         """Each line of the diff keeps its number, so no line can pass as the header of another file."""
-        sha = self.commit("Added files", {
-            ".gitattributes": "* -diff\n", "a.txt": f"one\nprogress\r{PROFILE}\r+two\nthree\n{DRIVE}\n",
-            "b.txt": f"\N{COMBINING ACUTE ACCENT} {PROFILE}\n", "c\N{LINE SEPARATOR}.txt": f"{PROFILE}\n"})
-        self.assertCountEqual(self.scan("main..feature"), [
-            ("profile-path", sha, "a.txt", 2), ("drive-path", sha, "a.txt", 4), ("profile-path", sha, "b.txt", 1),
-            ("profile-path", sha, "c\N{LINE SEPARATOR}.txt", 1)])
+        sha = self.commit(
+            "Added files",
+            {
+                ".gitattributes": "* -diff\n",
+                "a.txt": f"one\nprogress\r{PROFILE}\r+two\nthree\n{DRIVE}\n",
+                "b.txt": f"\N{COMBINING ACUTE ACCENT} {PROFILE}\n",
+                "c\N{LINE SEPARATOR}.txt": f"{PROFILE}\n",
+            },
+        )
+        self.assertCountEqual(
+            self.scan("main..feature"),
+            [
+                ("profile-path", sha, "a.txt", 2),
+                ("drive-path", sha, "a.txt", 4),
+                ("profile-path", sha, "b.txt", 1),
+                ("profile-path", sha, "c\N{LINE SEPARATOR}.txt", 1),
+            ],
+        )
 
     def test_text_that_looks_like_a_program_hides_no_credential(self):
         """Gitleaks skips a file that starts with MZ, as a Windows program does."""
@@ -335,8 +471,9 @@ class ScanTests(RepositoryTest):
         self.commit("Clean", {"b.txt": "two\n"})
         self.git("merge", "-q", "--no-commit", "--no-ff", "main")
         merge = self.commit("Merged", {"d.txt": f"{PROFILE}\n", "key.txt": f"{TOKEN}\n"})
-        self.assertEqual(self.scan("main..feature"), [("profile-path", merge, "d.txt", 1),
-                                                      ("credential", merge, "key.txt", 1)])
+        self.assertEqual(
+            self.scan("main..feature"), [("profile-path", merge, "d.txt", 1), ("credential", merge, "key.txt", 1)]
+        )
 
     def test_reads_a_merge_of_three_branches(self):
         tips = []
@@ -355,8 +492,14 @@ class CommentTests(unittest.TestCase):
         return markdown(Scan(list(leaks), 2), Scan([], 2), set(), "main", RUN)[1]
 
     def test_the_purge_covers_only_where_the_leak_is(self):
-        title, description, commit = (self.comment(leak) for leak in (
-            Leak("email", "", "text", 1), Leak("email", "", "text", 2), Leak("email", "1a2b3c4", "a.md", 1)))
+        title, description, commit = (
+            self.comment(leak)
+            for leak in (
+                Leak("email", "", "text", 1),
+                Leak("email", "", "text", 2),
+                Leak("email", "1a2b3c4", "a.md", 1),
+            )
+        )
         self.assertIn("1. Edit the title.\n2. GitHub keeps showing the old title,", title)
         self.assertIn("1. Edit the description.", description)
         self.assertIn("origin/main HEAD", commit)

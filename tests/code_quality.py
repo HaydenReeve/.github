@@ -3,7 +3,12 @@
 from pull_request import PullRequest
 
 SCOPE, LINT, INSPECT_HEAD, INSPECT_BASE, REPORT = (
-    "Find the changed files", "Lint", "Inspect the pull request", "Inspect the base commit", "Report")
+    "Find the changed files",
+    "Lint",
+    "Inspect the pull request",
+    "Inspect the base commit",
+    "Report",
+)
 
 
 def pull_request(folder, solution="App.sln", tools=None):
@@ -96,13 +101,16 @@ internal static class Old
 }
 """
 # Fixes the old null warning, and adds one with the same rule and message.
-SWAPPED = OLD.replace("name.Length", "name?.Length ?? 0").replace("    public static string", """\
+SWAPPED = OLD.replace("name.Length", "name?.Length ?? 0").replace(
+    "    public static string",
+    """\
     public static int Count(string? word)
     {
         return word.Length;
     }
 
-    public static string""")
+    public static string""",
+)
 TIDY = """namespace App;
 
 /// <summary>Holds a number.</summary>
@@ -320,12 +328,30 @@ internal static class Broken
     }
 }
 """
-BASE = {"App.sln": SOLUTION, "src/App/App.csproj": PROJECT, "src/App/Old.cs": OLD, ".editorconfig": OWN_RULES,
-        "src/App/.editorconfig": OWN_RULES, "tests/App.Tests/App.Tests.csproj": TEST_PROJECT,
-        "tests/App.Runner.Tests/App.Runner.Tests.csproj": RUNNER_PROJECT}
-CLEAN = {**BASE, "src/App/Old.cs": OLD.replace("return  name", "return name"), "src/App/Tidy.cs": TIDY,
-         "src/App/SaveHeader.cs": ORDERED, "src/App/data.xml": DATA, "tests/App.Tests/TidyTests.cs": TESTS,
-         "tests/App.Runner.Tests/TidyTests.cs": RUNNER_TESTS}
-FAULTY = {**BASE, "src/App/Old.cs": SWAPPED, "src/App/Faults.cs": FAULTS, "src/App/Untidy.cs": UNTIDY,
-          "src/App/SaveHeader.cs": ORDER, "src/Outside/Outside.csproj": OUTSIDE,
-          ".github/workflows/code_quality.yml": "on: workflow_dispatch\n"}
+BASE = {
+    "App.sln": SOLUTION,
+    "src/App/App.csproj": PROJECT,
+    "src/App/Old.cs": OLD,
+    ".editorconfig": OWN_RULES,
+    "src/App/.editorconfig": OWN_RULES,
+    "tests/App.Tests/App.Tests.csproj": TEST_PROJECT,
+    "tests/App.Runner.Tests/App.Runner.Tests.csproj": RUNNER_PROJECT,
+}
+CLEAN = {
+    **BASE,
+    "src/App/Old.cs": OLD.replace("return  name", "return name"),
+    "src/App/Tidy.cs": TIDY,
+    "src/App/SaveHeader.cs": ORDERED,
+    "src/App/data.xml": DATA,
+    "tests/App.Tests/TidyTests.cs": TESTS,
+    "tests/App.Runner.Tests/TidyTests.cs": RUNNER_TESTS,
+}
+FAULTY = {
+    **BASE,
+    "src/App/Old.cs": SWAPPED,
+    "src/App/Faults.cs": FAULTS,
+    "src/App/Untidy.cs": UNTIDY,
+    "src/App/SaveHeader.cs": ORDER,
+    "src/Outside/Outside.csproj": OUTSIDE,
+    ".github/workflows/code_quality.yml": "on: workflow_dispatch\n",
+}

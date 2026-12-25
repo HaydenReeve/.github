@@ -13,11 +13,15 @@ from checks import GREEN, GREY, RED, badge, capped, fold, plural, publish, run_p
 # The line that names a failing test, in the output of `unittest`, `dotnet test`, `vale test`, Playwright, and a runner
 # that prints `FAIL <name>`. Any other runner's failure shows the end of its output without a name. `dotnet test` puts
 # the test's duration after the name, such as `[< 1 ms]`.
-FAILED = re.compile(r"^(?:(?:FAIL|ERROR): (?=\S+ \()|  Failed (?=.* \[.+\]$)|✗ |  \d+\) (?=.* › )|FAIL (?=\S+$))"
-                    r"(.+?)(?: \[(?:< )?\d+ m?[smh]\b[^\[\]]*\])?$", re.MULTILINE)
+FAILED = re.compile(
+    r"^(?:(?:FAIL|ERROR): (?=\S+ \()|  Failed (?=.* \[.+\]$)|✗ |  \d+\) (?=.* › )|FAIL (?=\S+$))"
+    r"(.+?)(?: \[(?:< )?\d+ m?[smh]\b[^\[\]]*\])?$",
+    re.MULTILINE,
+)
 # The number of tests that passed in the same runners' output. The last one prints a line for each test.
-PASSED = re.compile(r"^Ran (\d+) tests? in |\bPassed: +(\d+)(?:,|$)|(?:^  |\u2014 )(\d+) passed\b|^(pass) \S+$",
-                    re.MULTILINE)
+PASSED = re.compile(
+    r"^Ran (\d+) tests? in |\bPassed: +(\d+)(?:,|$)|(?:^  |\u2014 )(\d+) passed\b|^(pass) \S+$", re.MULTILINE
+)
 SKIPPED = re.compile(r"[( ]skipped=(\d+)[,)]|\bSkipped: +(\d+)(?:,|$)|^  (\d+) skipped$", re.MULTILINE)
 # The line where `unittest` prints a character for each result, with a dot for each test that passed.
 PROGRESS = re.compile(r"^([.sxu]+)\n-+\nRan ", re.MULTILINE)
@@ -55,11 +59,16 @@ def read(outcome: str, output: str) -> Tests:
     dots = "".join(PROGRESS.findall(output))
     passed = max(passed - skipped, dots.count(".") if len(dots) <= passed + skipped else 0)
     # Playwright draws a line after each name, and `unittest` gives a test's own name before its full one.
-    failed = list(dict.fromkeys(re.sub(r"^(\S+) \((\S+\.\1)\)", r"\2", name).rstrip(" ─")
-                                for name in FAILED.findall(output)))
-    return Tests({"success": True, "failure": False}.get(outcome), failed, passed,
-                 sum(int(match[match.lastindex]) for match in skips),
-                 "\n".join(output.splitlines()[-TAIL_LINES:])[-TAIL_LENGTH:])
+    failed = list(
+        dict.fromkeys(re.sub(r"^(\S+) \((\S+\.\1)\)", r"\2", name).rstrip(" ─") for name in FAILED.findall(output))
+    )
+    return Tests(
+        {"success": True, "failure": False}.get(outcome),
+        failed,
+        passed,
+        sum(int(match[match.lastindex]) for match in skips),
+        "\n".join(output.splitlines()[-TAIL_LINES:])[-TAIL_LENGTH:],
+    )
 
 
 def fenced(content: str, language: str = "text") -> list[str]:
@@ -79,32 +88,78 @@ def markdown(tests: Tests, command: str, sha: str, run: str) -> str:
         results = ["Every test that ran passed.", ""]
     elif tests.succeeded is None:
         title = "❌ Unit tests fail: the tests did not start"
-        results = ["### Results", "", "> [!CAUTION]", "> **Tests that don't run block merging.** An earlier step of "
-                   f"the job failed. Open the [workflow run]({run}) and read the first error there.", ""]
+        results = [
+            "### Results",
+            "",
+            "> [!CAUTION]",
+            "> **Tests that don't run block merging.** An earlier step of "
+            f"the job failed. Open the [workflow run]({run}) and read the first error there.",
+            "",
+        ]
     elif tests.failed:
         title = f"❌ Unit tests fail: {len(tests.failed):,} to fix"
         badges = [badge("failed", f"{len(tests.failed):,}", RED, run)]
-        results = ["### Results", "", "> [!CAUTION]", "> **A failing test blocks merging.** Fix every test marked ❌.",
-                   "", *capped([f"- ❌ <code>{text(name)}</code>" for name in tests.failed]), "", *rerun]
+        results = [
+            "### Results",
+            "",
+            "> [!CAUTION]",
+            "> **A failing test blocks merging.** Fix every test marked ❌.",
+            "",
+            *capped([f"- ❌ <code>{text(name)}</code>" for name in tests.failed]),
+            "",
+            *rerun,
+        ]
         details = fold("The end of the output", output)
     elif tests.succeeded:
         title = "❌ Unit tests fail: no test passed"
-        results = ["### Results", "", "> [!CAUTION]", "> **A run without a passing test blocks merging.** The command "
-                   "finished without an error, but its output doesn't report a test that passed.", "", *output, "",
-                   *rerun]
+        results = [
+            "### Results",
+            "",
+            "> [!CAUTION]",
+            "> **A run without a passing test blocks merging.** The command "
+            "finished without an error, but its output doesn't report a test that passed.",
+            "",
+            *output,
+            "",
+            *rerun,
+        ]
     else:
         title = "❌ Unit tests fail: the command stopped with an error"
-        results = ["### Results", "", "> [!CAUTION]", "> **A command that fails blocks merging.** Its output doesn't "
-                   "name a failing test. This is how it ends:", "", *output, "", *rerun]
-    details += fold("What this check enforces", [
-        "- A failing test blocks merging, even when the same test fails on the base branch.",
-        "- The check also fails when an earlier step of the job fails, when the command stops with an error, or when "
-        "no test passes.",
-        "- A pull request that changes only Markdown outside a `tests` folder passes without a run.",
-        "- The check is in [`HaydenReeve/.github`](https://github.com/HaydenReeve/.github). This repository's workflow "
-        "sets up the tools."])
-    return "\n".join([f"## {title}", "", " ".join(badges), "", *results, "### Details", "", *details,
-                      f"<sub>Tested {sha[:9]} · [Workflow run]({run})</sub>", ""])
+        results = [
+            "### Results",
+            "",
+            "> [!CAUTION]",
+            "> **A command that fails blocks merging.** Its output doesn't name a failing test. This is how it ends:",
+            "",
+            *output,
+            "",
+            *rerun,
+        ]
+    details += fold(
+        "What this check enforces",
+        [
+            "- A failing test blocks merging, even when the same test fails on the base branch.",
+            "- The check also fails when an earlier step of the job fails, when the command stops with an error, or when "
+            "no test passes.",
+            "- A pull request that changes only Markdown outside a `tests` folder passes without a run.",
+            "- The check is in [`HaydenReeve/.github`](https://github.com/HaydenReeve/.github). This repository's workflow "
+            "sets up the tools.",
+        ],
+    )
+    return "\n".join(
+        [
+            f"## {title}",
+            "",
+            " ".join(badges),
+            "",
+            *results,
+            "### Details",
+            "",
+            *details,
+            f"<sub>Tested {sha[:9]} · [Workflow run]({run})</sub>",
+            "",
+        ]
+    )
 
 
 def report(out: Path) -> int:

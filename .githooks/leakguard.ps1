@@ -54,17 +54,17 @@ if ($allowlistPath -and -not (Test-Path -LiteralPath $allowlistPath -PathType Le
 # --- Terms ---------------------------------------------------------------------
 
 $denyTerms = @($denylistPath ? (Get-Content -LiteralPath $denylistPath -Encoding utf8 |
-        ForEach-Object { $_.Trim() } |
-        Where-Object { $_ -and -not $_.StartsWith('#') } |
-        Select-Object -Unique) : @())
+            ForEach-Object { $_.Trim() } |
+            Where-Object { $_ -and -not $_.StartsWith('#') } |
+            Select-Object -Unique) : @())
 
 # Public strings, longest first, removed from a line in any letter case before the
 # identity and denylist rules test it.
 $allowTerms = @($allowlistPath ? (Get-Content -LiteralPath $allowlistPath -Encoding utf8 |
-        ForEach-Object { $_.Trim() } |
-        Where-Object { $_ -and -not $_.StartsWith('#') } |
-        Select-Object -Unique |
-        Sort-Object Length -Descending) : @())
+            ForEach-Object { $_.Trim() } |
+            Where-Object { $_ -and -not $_.StartsWith('#') } |
+            Select-Object -Unique |
+            Sort-Object Length -Descending) : @())
 
 $identityTerms = [Collections.Generic.List[string]]::new()
 $userName = $settings['user.name']
@@ -235,7 +235,7 @@ function Test-TextCredentials {
     # Neither keeps a run of dashes, because the first line of a private key would then
     # look like a whole key beside its own copy.
     $lines = @($texts.Text) + @($texts.Text -replace '[^\w~+=-]|-{3,}', ' ') +
-        @($texts.Text -replace '(?<!\S)[^\w\s]+|[^\w\s]+(?!\S)', ' ')
+    @($texts.Text -replace '(?<!\S)[^\w\s]+|[^\w\s]+(?!\S)', ' ')
     $file = Join-Path $temp 'text'
     [IO.File]::WriteAllText($file, "`n" * $blank + ($lines -join "`n"))
     $found = Get-Credentials 'dir', $file | ForEach-Object { ($_.StartLine - $blank - 1) % $texts.Count }

@@ -24,16 +24,23 @@ class Failed(Exception):
 
 
 def gh(*arguments: str, body: dict | None = None):
-    run = subprocess.run(["gh", *arguments], input=json.dumps(body) if body else None, capture_output=True,
-                         encoding="utf-8")
+    run = subprocess.run(
+        ["gh", *arguments], input=json.dumps(body) if body else None, capture_output=True, encoding="utf-8"
+    )
     if run.returncode:
         raise Failed(f"{run.stderr.strip()} {run.stdout.strip()}".strip())
     return json.loads(run.stdout) if run.stdout.strip() else None
 
 
 def api(repository: str, path: str, method: str = "GET", body: dict | None = None):
-    return gh("api", f"repos/{OWNER}/{repository}/{path}".rstrip("/"), "--method", method,
-              *(["--input", "-"] if body else []), body=body)
+    return gh(
+        "api",
+        f"repos/{OWNER}/{repository}/{path}".rstrip("/"),
+        "--method",
+        method,
+        *(["--input", "-"] if body else []),
+        body=body,
+    )
 
 
 def checks_rule(ruleset: dict) -> dict | None:
@@ -56,8 +63,11 @@ def wanted_rulesets(repository: str) -> list[dict]:
 
     required_checks(main).extend(checks(asked["required_checks"]))
     if asked.get("release_branches"):
-        release = {**deepcopy(main), "name": "Release Branches",
-                   "conditions": {"ref_name": {"include": ["refs/heads/release/*"], "exclude": []}}}
+        release = {
+            **deepcopy(main),
+            "name": "Release Branches",
+            "conditions": {"ref_name": {"include": ["refs/heads/release/*"], "exclude": []}},
+        }
         # `Leak guard` runs only on a pull request, so no commit has every check when the branch is created.
         checks_rule(release)["parameters"]["do_not_enforce_on_create"] = True
         others.append(release)
@@ -76,22 +86,30 @@ def ruleset_facts(ruleset: dict) -> dict:
     if "bypass_actors" not in ruleset:
         raise Failed(f"Only an admin's login can see who bypasses `{ruleset['name']}`.")
     for actor in ruleset["bypass_actors"]:
-        who = "admins" if (actor["actor_type"], actor["actor_id"]) == ("RepositoryRole", 5) else (
-            f"{actor['actor_type']} {actor['actor_id']}")
+        who = (
+            "admins"
+            if (actor["actor_type"], actor["actor_id"]) == ("RepositoryRole", 5)
+            else (f"{actor['actor_type']} {actor['actor_id']}")
+        )
         facts[f"a bypass for {who}"] = actor["bypass_mode"]
     for rule in ruleset["rules"]:
         facts[f"the rule `{rule['type']}`"] = True
         facts |= {name: value for name, value in rule.get("parameters", {}).items() if name != "required_status_checks"}
     sources = {None: "from anyone", GITHUB_ACTIONS: "from GitHub Actions"}
-    return facts | {f"the required check `{check['context']}`": sources.get(check.get("integration_id"), "from an app")
-                    for check in required_checks(ruleset)}
+    return facts | {
+        f"the required check `{check['context']}`": sources.get(check.get("integration_id"), "from an app")
+        for check in required_checks(ruleset)
+    }
 
 
 def setting_facts(settings: dict) -> dict:
     facts = {}
     for name, value in settings.items():
-        facts |= {f"{name}.{inner}": deep for inner, deep in setting_facts(value).items()} if (
-            isinstance(value, dict)) else {name: value}
+        facts |= (
+            {f"{name}.{inner}": deep for inner, deep in setting_facts(value).items()}
+            if (isinstance(value, dict))
+            else {name: value}
+        )
     return facts
 
 
@@ -126,8 +144,11 @@ def compare_rulesets(repository: str, removable: list[str]) -> tuple[list[str], 
             wanted["rules"].append(deepcopy(checks_rule(found)))
             required_checks(wanted).clear()
         required_checks(wanted).extend(kept)
-        lines += [f"{name}: requires `{check['context']}`, which the rules here don't list. `--apply` keeps it, "
-                  f"unless you add `--remove-check \"{check['context']}\"`" for check in kept]
+        lines += [
+            f"{name}: requires `{check['context']}`, which the rules here don't list. `--apply` keeps it, "
+            f'unless you add `--remove-check "{check["context"]}"`'
+            for check in kept
+        ]
         differences = compare(ruleset_facts(found), ruleset_facts(wanted))
         if differences:
             lines += [f"{name}: {line}" for line in differences]
@@ -162,6 +183,7 @@ def compare_settings(repository: str) -> tuple[list[str], list[tuple]]:
 
 def check_repository(repository: str, apply: bool, removable: list[str]) -> bool:
     """Prints how the repository differs, and settles it when told to. Gives whether the repository matches."""
+
     def read() -> tuple[list[str], list[tuple]]:
         rulesets, settings = compare_rulesets(repository, removable), compare_settings(repository)
         return rulesets[0] + settings[0], rulesets[1] + settings[1]
@@ -184,16 +206,24 @@ def main(arguments: list[str]) -> int:
     parser = argparse.ArgumentParser(description="Reports whether each repository has the rules in `rulesets/`.")
     parser.add_argument("repositories", nargs="*", help="the repositories to read, or all of them when you name none")
     parser.add_argument("--apply", action="store_true", help="change each repository that differs")
-    parser.add_argument("--remove-check", action="append", default=[], metavar="NAME",
-                        help="with --apply and a repository, stop requiring a check that the rules don't list")
+    parser.add_argument(
+        "--remove-check",
+        action="append",
+        default=[],
+        metavar="NAME",
+        help="with --apply and a repository, stop requiring a check that the rules don't list",
+    )
     options = parser.parse_args(arguments)
     if options.remove_check and not (options.apply and options.repositories):
         parser.error("--remove-check needs --apply and the name of a repository")
 
-    owned = {repository["name"]: repository for repository in gh(
-        "repo", "list", OWNER, "--limit", "1000", "--json", "name,visibility,isArchived,isFork")}
+    owned = {
+        repository["name"]: repository
+        for repository in gh("repo", "list", OWNER, "--limit", "1000", "--json", "name,visibility,isArchived,isFork")
+    }
     names = options.repositories or sorted(
-        {name for name, repository in owned.items() if not repository["isFork"]} | set(REPOSITORIES), key=str.lower)
+        {name for name, repository in owned.items() if not repository["isFork"]} | set(REPOSITORIES), key=str.lower
+    )
     differ = []
     for name in names:
         if name not in owned:

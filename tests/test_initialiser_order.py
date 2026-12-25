@@ -202,14 +202,26 @@ class InitialiserOrderTests(unittest.TestCase):
         rules = f"{(folder / 'rules').as_posix()}/"
 
         def build(project, *options):
-            done = subprocess.run(["dotnet", "build", project, "-nodeReuse:false", "-v:quiet", "-p:UseSharedCompilation=false",
-                                   *options], cwd=folder / "app", capture_output=True, encoding="utf-8")
+            done = subprocess.run(
+                ["dotnet", "build", project, "-nodeReuse:false", "-v:quiet", "-p:UseSharedCompilation=false", *options],
+                cwd=folder / "app",
+                capture_output=True,
+                encoding="utf-8",
+            )
             self.assertEqual(done.returncode, 0, done.stdout)
             return done.stdout
 
-        build(CHECK / "initialiser-order" / "InitialiserOrder.csproj", "-o", rules, f"-p:BaseIntermediateOutputPath={rules}obj/")
-        log = build("App.csproj", f"-p:CustomAfterMicrosoftCommonTargets={CHECK / 'shared.targets'}",
-                    f"-p:InitialiserOrder={rules}InitialiserOrder.dll")
+        build(
+            CHECK / "initialiser-order" / "InitialiserOrder.csproj",
+            "-o",
+            rules,
+            f"-p:BaseIntermediateOutputPath={rules}obj/",
+        )
+        log = build(
+            "App.csproj",
+            f"-p:CustomAfterMicrosoftCommonTargets={CHECK / 'shared.targets'}",
+            f"-p:InitialiserOrder={rules}InitialiserOrder.dll",
+        )
         found = {int(line) for line in re.findall(r"App\.cs\((\d+),\d+\): warning HR0001", log)}
         lines = SOURCE.split("\n")
         self.assertEqual([lines[line - 1] for line in sorted(found)], [line for line in lines if line.endswith("// !")])
