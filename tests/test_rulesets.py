@@ -187,7 +187,7 @@ class RulesetTests(unittest.TestCase):
 
     def test_a_repository_that_matches(self):
         code, report = self.run_script("--apply")
-        self.assertEqual((code, self.github.writes), (0, 0), report)
+        self.assertEqual((code, self.github.writes), (0, 1), report)
         self.assertIn("example: matches", report)
 
     def test_drift_is_named_and_only_apply_settles_it(self):

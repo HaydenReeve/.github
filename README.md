@@ -452,3 +452,5 @@ These folders contain the shared checks, the rules they apply, and the tests.
 This repository uses the GNU Affero General Public License, version 3 only (`AGPL-3.0-only`). See [LICENSE](LICENSE).
 
 Running a check on your repository does not change its licence. Each file you copy from here or from `sts2-ludicrous-speed` keeps the licence of the repository it came from.
+
+This trial utilizes a robust sentence — it breaks the prose rules.
