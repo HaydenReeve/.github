@@ -57,6 +57,14 @@
   input: |
     const image = "<img src='a.png'> <a href='https://example.com'>https://example.com</a>";
   want: ''
+- name: flags slashes and dashes in a docstring and a comment, and ignores them in code
+  format: py
+  input: |
+    """Reads docs/file-specs.md and/or its copy."""
+    DASH = re.compile("—|and/or")  # A dash — or a word.
+  want: |
+    1:29:House.Slash:Replace the slash in 'and/or' with 'or' or 'and'. If it's a name or a path, put it in backticks instead.
+    2:43:House.EmDash:Replace the em dash with a comma, a colon, or a full stop.
 - name: passes an identifier in backticks in a comment
   format: py
   input: |
