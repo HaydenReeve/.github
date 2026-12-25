@@ -129,7 +129,7 @@ class CommentTests(ReportTests):
         self.check("unfinished", 1)
 
     def test_the_longest_comment_fits_the_limit_on_github(self):
-        line = "src/New.cs({0},1,{0},2): warning " + "X" * 40 + ": {0}" + "$" * 900 + "\n"
+        line = "$" * 90 + "{0}/New.cs({0},1,{0},2): warning " + "X" * 40 + ": {0}" + "$" * 900 + "\n"
         build = "".join(map(line.format, range(1, 31)))
         results = [{"ruleId": "R" * 40, "level": level, "message": {"text": f"{number}" + "$" * 900}}
                    for number in range(30) for level in ("warning", "note")]
@@ -141,7 +141,8 @@ class CommentTests(ReportTests):
             f"+#pragma warning disable {'$' * 900}{number} {reason}\n"
             for number in range(30) for reason in ("", "// A reason in words " + "$" * 900)), newline="\n")
         for name, separator in (("head/outside", "\n"), ("checks", "\0")):
-            (self.pull.out / name).write_text("".join("$" * 200 + f"{number}{separator}" for number in range(30)))
+            (self.pull.out / name).write_text("".join(
+                "$" * 200 + f"{number}/A.csproj{separator}" for number in range(30)))
         self.assertEqual(self.report(), 1)
         self.assertIn("20 more in the job log", self.pull.comment)
         self.assertLess(len(self.pull.comment), 65_536)

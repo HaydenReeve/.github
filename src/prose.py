@@ -15,7 +15,7 @@ from pathlib import Path
 from checks import (
     RED, Change, Context, Finding, Side, Verdict, badge, badges, blocking, compare, details, finding_lines,
     fix_request, log, parse_suppressions, passed, plural, publish, read, read_moves, run_context,
-    run_page, suppression_lines, text, to_read)
+    run_page, suppression_lines, text, to_read, with_repeated)
 from leaks import DEPENDABOT
 
 # A finding in a file of the repository, or in the title or description of a pull request or an issue.
@@ -199,6 +199,7 @@ def markdown(verdict: Verdict | None, context: Context, error: str = "") -> str:
             *[f">\n> Vale's error: <code>{text(error)}</code>"] * bool(error), "",
             *details(compare(Side([]), Side([]), Change()), context, enforces)])
     verdict = replace(verdict, new=[placed(finding) for finding in verdict.new])
+    context = with_repeated(context, verdict)
     new, old, fixed = (blocking(findings) for findings in (verdict.new, verdict.old, verdict.fixed))
     if verdict.passes:
         title, summary = passed("Prose quality", old, fixed, verdict.change)

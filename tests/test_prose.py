@@ -114,6 +114,15 @@ class ProseTests(unittest.TestCase):
         code, new, _ = self.check(old, {"page.md": f"{COLOUR}\n\n{LEVERAGE}\n"}, **text)
         self.assertEqual((code, new[0]), (1, "page.md:3 House.BannedWords"))
 
+    def test_a_repeated_name_shows_its_path(self):
+        old = f"{COLOUR}\n"
+        code, _, comment = self.check({"docs/AGENTS.md": old, "src/one.md": ""}, {
+            "docs/AGENTS.md": old, "AGENTS.md": old, "src/AGENTS.md": old, "src/one.md": old})
+        self.assertEqual(code, 1, self.log)
+        # The last one is an old finding, further down the same comment.
+        self.assertEqual(re.findall(r"\[<code>(.*?)</code>\]", comment),
+                         ["AGENTS.md:1", "src/AGENTS.md:1", "one.md:1", "docs/AGENTS.md:1"])
+
     def test_the_comment_appears_only_when_it_says_something(self):
         code = "x = 1\n"
         self.assertEqual(self.check({"a.py": code}, {"a.py": "# A comment.\nx = 2\n"}), (0, [], None))
