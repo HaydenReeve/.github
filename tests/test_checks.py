@@ -11,7 +11,7 @@ import unittest
 from pathlib import Path
 
 from code_quality import (
-    BASE, BROKEN, CLEAN, FAULTY, INSPECT_BASE, INSPECT_HEAD, REPORT, SCOPE, pull_request)
+    BASE, BROKEN, CLEAN, FAULTY, INSPECT_BASE, INSPECT_HEAD, LINT, REPORT, SCOPE, pull_request)
 from pull_request import ROOT, expected
 
 EMPTY = '{"runs": [{"results": []}]}'
@@ -49,6 +49,7 @@ class ReportTests(unittest.TestCase):
 
     def setUp(self):
         self.pull = pull_request(Path(self.enterContext(tempfile.TemporaryDirectory())))
+        (self.pull.out / "tools").write_text("compiler inspection cleanup\n")
 
     def write(self, side, files, build="", inspection=EMPTY, cleanup=""):
         """Writes one commit's source and its results. A result of `None` is a tool that didn't finish."""
@@ -312,7 +313,7 @@ class GateTests(ReportTests):
         self.assertEqual(found, [
             ("A.cs:1", r"Unexpected character '\\' <code>CS1056</code>"), ("A.csproj", "Newer found. <code>NU1603</code>"),
             ("A.targets:9", r"Use \[Flag\] here."), ("CSC", "No file a.txt <code>CS8784</code>"),
-            ("B C.cs:4", "Untidy file. Cleanup changes this line first.")])
+            ("B C.cs:4", "Untidy file. Its formatter changes this line first.")])
 
 
 class PullRequestTests(unittest.TestCase):
@@ -410,7 +411,27 @@ esac; done
             with self.subTest(path):
                 pull = self.open({path: ""}, {path: "Words.\n"})
                 pull.run(SCOPE)
-                self.assertEqual(pull.output.read_text(), f"run={run}\n")
+                self.assertEqual(pull.output.read_text(), f"run={run}\ndotnet={run}\n")
+
+    def test_a_solution_and_scripts_share_one_comment(self):
+        fault, tidy = "import os\n", "import os\n\nos.getcwd()\n"
+        for name, base, head, code, listed in (
+                ("a fault in each", {"A.cs": self.TIDY, "a.py": tidy}, {"A.cs": self.UNTIDY, "a.py": fault}, 1,
+                 ["- ❌ **1 newly untidy file**", "- ❌ **1 new Ruff error**"]),
+                ("a base branch that doesn't build", {"Broken.cs": "", "A.cs": self.UNTIDY, "old.py": fault},
+                 {"A.cs": self.UNTIDY, "old.py": fault, "a.py": fault}, 1,
+                 ["- ⚠️ **1 untidy file**", "- ❌ **1 new Ruff error**"]),
+                ("a pull request that doesn't build", {"old.py": fault},
+                 {"Broken.cs": "", "old.py": fault, "a.py": fault}, 1,
+                 ["- ❌ **1 build error**", "- ❌ **1 new Ruff error**"]),
+                ("an old fault beside a repair", {"Broken.cs": "", "old.py": fault},
+                 {"A.cs": "", "old.py": fault, "a.py": tidy}, 0, [])):
+            with self.subTest(name):
+                pull = self.open(base, head)
+                result, log = pull.run(SCOPE, LINT, INSPECT_HEAD, INSPECT_BASE, REPORT)
+                self.assertEqual(re.findall(r"^- .*\*\*$", pull.comment, re.MULTILINE), listed, log)
+                self.assertEqual(result, code)
+                self.assertIn("Checked A.sln, Python at", pull.comment)
 
     def test_the_comment_names_a_changed_workflow_or_pin(self):
         changed = {".github/workflows/tests.yml": "on: push\n", ".github/actions/code-quality/action.yml": "a: b\n"}
@@ -428,7 +449,7 @@ esac; done
         # Cleanup writes a long attribute this way.
         wrapped = attribute.replace("(", "(\n    ", 1).replace(", ", ",\n    ").replace(")]", "\n)]")
         described = "The game's own code calls this method (by name)."
-        with_reason, without_reason = "with a reason", "without a reason"
+        with_reason, without_reason, mark = "with a reason", "without a reason", "#"
         cases = {
             "Pragma.cs": ("", pragma, without_reason),
             "Nullable.cs": ("", "#nullable disable", without_reason),
@@ -471,7 +492,22 @@ esac; done
             "Update.csproj": (package % "1.0.0", package % "1.0.1", None),
             "Enabled.props": ("", "<Nullable>enable</Nullable>", None),
             "Stricter.props": ("", "<AnalysisLevel>latest-all</AnalysisLevel>", None),
-            "Notes.md": ("", pragma, None)}
+            "Notes.md": ("", pragma, None),
+            # The check reads this file too. Each Python mark comes from outside the text, to hide it.
+            "line.py": ("", f"import os  {mark} noqa: PLR0913, PLW0603, SIM102", without_reason),
+            "file.py": ("", f"{mark} ruff: noqa", without_reason),
+            "ignore.pyi": ("", f"{mark} ruff: ignore[unused-import, unused-variable, other-rule]", without_reason),
+            "layout.py": ("", f"{mark} fmt: off", without_reason),
+            "comment.py": ("", f"import os  {mark} noqa: F401  # The game imports this name.", with_reason),
+            "dash.py": ("", f"import os  {mark} noqa: F401 - the game imports this name.", with_reason),
+            "above.py": ("", f"{mark} The game imports this name.\nimport os  {mark} noqa: F401", with_reason),
+            "todo.js": ("", "// biome-ignore lint/a11y/noAutofocus: <explanation>", without_reason),
+            "file.tsx": ("", "/* biome-ignore-all lint: The game writes this file. */", with_reason),
+            "end.js": ("", "// biome-ignore-end lint/a11y/noAutofocus", None),
+            "empty.ps1": ("", "[Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSAvoidLongLines', '')]",
+                          without_reason),
+            "single.ps1": ("", "[SuppressMessage('PSAvoidLongLines', '', Justification = 'It''s the game (by name).')]",
+                           with_reason)}
         projects = {"A.sln": "".join(f"{path}\n" for path in cases if path.endswith(".csproj"))}
         code, log, comment = self.check(
             {**projects, **{path: base for path, (base, _, _) in cases.items()}, "Old.cs": f"{self.TIDY}{pragma}\n"},
@@ -480,7 +516,7 @@ esac; done
         found = {path: state for state, path in re.findall(
             r"^new suppression (with(?:out)? a reason): (.+?):\d", log, re.MULTILINE)}
         self.assertEqual(found, {path: state for path, (_, _, state) in cases.items() if state})
-        self.assertIn("**22 new suppressions without a reason**", comment)
+        self.assertIn("**28 new suppressions without a reason**", comment)
 
         code, _, comment = self.check({"A.cs": ""}, {"A.cs": f"{pragma} {reason}\n"})
         self.assertEqual(code, 0)

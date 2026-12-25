@@ -3,8 +3,8 @@ description: Fails a pull request that introduces an error or a warning, or make
 
 inputs:
   solution:
-    description: The solution file to check, at the repository root.
-    required: true
+    description: The solution file to check, at the repository root. Leave it out to check only the scripts.
+    default: ""
 
 runs:
   using: composite
@@ -14,6 +14,8 @@ runs:
     - name: Find the changed files
       id: scope
       shell: bash
+      env:
+        SOLUTION: ${{ inputs.solution }}
       run: |
         if ! git rev-parse --verify --quiet 'HEAD^2' > /dev/null; then
           echo "::error::Check out the pull request's merge commit with 'fetch-depth: 2'."
@@ -23,25 +25,46 @@ runs:
         git diff --name-status --find-renames --diff-filter=R -z 'HEAD^1' HEAD > "$RUNNER_TEMP/code-quality/renames"
         ## The report lists what these changes silence, and an unchanged line can give the reason. `--text` reads a file
         ## that `.gitattributes` calls binary.
-        git --icase-pathspecs -c core.quotePath=false diff --find-renames --text --unified=20 'HEAD^1' HEAD -- \
-          '*.cs' '*.csproj' '*.csproj.user' '*.props' '*.targets' '*.rsp' \
+        git -c core.quotePath=false diff --find-renames --text --unified=20 'HEAD^1' HEAD \
           > "$RUNNER_TEMP/code-quality/changes.diff"
         git diff --name-only --no-renames -z 'HEAD^1' HEAD -- .github/workflows .github/actions \
           > "$RUNNER_TEMP/code-quality/checks"
-        ## These files can change a result. A `*` also matches folders.
+        tools="$(python3 "$GITHUB_ACTION_PATH/../../src/linters.py" scope)"
+        ## These files can change a .NET result. A `*` also matches folders.
         covers=('*.cs' '*.csproj' '*.csproj.user' '*.sln' '*.slnx' '*.props' '*.targets' '*.resx' '*.editorconfig'
           '*.globalconfig' '*.dotsettings' '*.ruleset' '*.rsp' '*packages.lock.json' '*global.json' '*nuget.config'
           '*dotnet-tools.json' '.github/workflows/*' '.github/actions/*')
+        dotnet=false
+        if [ -n "$SOLUTION" ] &&
+          ! git --icase-pathspecs diff --quiet --no-renames 'HEAD^1' HEAD -- "${covers[@]}"; then
+          dotnet=true
+          tools="compiler inspection cleanup $tools"
+        fi
         run=true
-        if git --icase-pathspecs diff --quiet --no-renames 'HEAD^1' HEAD -- "${covers[@]}"; then
+        if [ -z "$tools" ]; then
           echo "The pull request changes no file this check covers."
           run=false
         fi
-        echo "run=$run" >> "$GITHUB_OUTPUT"
+        ## The report fails the check when a tool in this list leaves no result.
+        echo "$tools" > "$RUNNER_TEMP/code-quality/tools"
+        printf '%s\n' "run=$run" "dotnet=$dotnet" >> "$GITHUB_OUTPUT"
+
+    - name: Install the linters
+      if: steps.scope.outputs.run == 'true'
+      continue-on-error: true
+      shell: bash
+      run: python3 "$GITHUB_ACTION_PATH/../../src/linters.py" install
+
+    ## Runs each linter on both sides. The Report step decides the result.
+    - name: Lint
+      if: steps.scope.outputs.run == 'true'
+      continue-on-error: true
+      shell: bash
+      run: python3 "$GITHUB_ACTION_PATH/../../src/linters.py" lint
 
     ## The JetBrains tools run on the .NET 10 runtime, and this SDK also builds projects for older versions of .NET.
     - name: Set up .NET
-      if: steps.scope.outputs.run == 'true'
+      if: steps.scope.outputs.dotnet == 'true'
       uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
       with:
         dotnet-version: 10.0.x
@@ -49,13 +72,13 @@ runs:
     ## The setup step tells GitHub to show every compiler warning on the run's page, old ones included. The report
     ## already lists the new ones apart from the old.
     - name: Keep old warnings off the run's page
-      if: steps.scope.outputs.run == 'true'
+      if: steps.scope.outputs.dotnet == 'true'
       shell: bash
       run: echo "::remove-matcher owner=csc::"
 
     ## A failed side doesn't stop the job, because the Report step decides the result.
     - name: Inspect the pull request
-      if: steps.scope.outputs.run == 'true'
+      if: steps.scope.outputs.dotnet == 'true'
       continue-on-error: true
       shell: bash
       env:
@@ -65,7 +88,7 @@ runs:
     ## Goes second, so it can use the packages that the pull request's side downloaded. A failed download here fails the
     ## check, because the report then can't tell which findings are new.
     - name: Inspect the base commit
-      if: steps.scope.outputs.run == 'true'
+      if: steps.scope.outputs.dotnet == 'true'
       continue-on-error: true
       shell: bash
       env:

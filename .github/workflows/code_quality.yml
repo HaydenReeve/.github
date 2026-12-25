@@ -1,0 +1,29 @@
+name: Code quality
+
+on:
+  pull_request:
+
+permissions:
+  contents: read
+  pull-requests: write
+
+## A newer push cancels the older run. The newest run then writes the comment.
+concurrency:
+  group: code-quality-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  code_quality:
+    name: Code quality
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      ## The check compares the pull request's merge commit with its first parent, so it needs both.
+      - name: Check out
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 2
+          persist-credentials: false
+
+      - name: Check
+        uses: ./actions/code-quality

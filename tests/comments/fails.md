@@ -26,8 +26,8 @@
   - [<code>Faults.cs:75</code>](https://github.com/o/r/blob/abcdef1234567/src/App/Faults.cs#L75) Any exceptions unhandled by the 'async void' method might lead to the process crash <code>AsyncVoidThrowException</code>
   - [<code>Faults.cs:79</code>](https://github.com/o/r/blob/abcdef1234567/src/App/Faults.cs#L79) Any exceptions unhandled by the 'async void' method might lead to the process crash <code>AsyncVoidEventHandlerMethod</code>
 - ❌ **2 newly untidy files**
-  - [<code>Faults.cs:36</code>](https://github.com/o/r/blob/abcdef1234567/src/App/Faults.cs#L36) Untidy file. Cleanup changes this line first.
-  - [<code>Untidy.cs:8</code>](https://github.com/o/r/blob/abcdef1234567/src/App/Untidy.cs#L8) Untidy file. Cleanup changes this line first.
+  - [<code>Faults.cs:36</code>](https://github.com/o/r/blob/abcdef1234567/src/App/Faults.cs#L36) Untidy file. Its formatter changes this line first.
+  - [<code>Untidy.cs:8</code>](https://github.com/o/r/blob/abcdef1234567/src/App/Untidy.cs#L8) Untidy file. Its formatter changes this line first.
 
   These commands clean up the whole solution, including files that were untidy before this pull request. Commit only the files listed above. The job log lists every file and shows each change.
 
@@ -59,7 +59,7 @@
 <details><summary>2 findings from before this pull request</summary>
 
   - [<code>Old.cs:17</code>](https://github.com/o/r/blob/abcdef1234567/src/App/Old.cs#L17) Redundant 'Object.ToString()' call <code>RedundantToStringCall</code>
-  - [<code>Old.cs:7</code>](https://github.com/o/r/blob/abcdef1234567/src/App/Old.cs#L7) Untidy file. Cleanup changes this line first.
+  - [<code>Old.cs:7</code>](https://github.com/o/r/blob/abcdef1234567/src/App/Old.cs#L7) Untidy file. Its formatter changes this line first.
 
 </details>
 
@@ -81,11 +81,11 @@
 
 <details><summary>What this check enforces</summary>
 
-- A new error or warning from the compiler or from inspection fails the check. So does a tidy file that becomes untidy, a failed build, a tool that doesn't finish, or a project outside the solution.
-- A suppression silences a rule, such as with `#pragma warning disable` or `NoWarn`. A new one needs a written reason.
-- A file is untidy when `jb cleanupcode` would change it. Each untidy file counts as one warning, so another formatting problem in it passes.
-- The check runs the same rules on the base branch and on the pull request. A finding that is on both never blocks, even when its line moves. If you edit the code that a compiler or inspection finding points at, the finding counts as new.
-- Each badge shows the total for the whole solution, then any change from the base branch. Suggestions never block.
+- A new error or warning from the compiler, inspection, or a linter fails the check. So does a tidy file that becomes untidy, a failed build, a tool that doesn't finish, or a project outside the solution.
+- A suppression silences a rule, such as with `#pragma warning disable`, `NoWarn`, `noqa`, or `biome-ignore`. A new one needs a written reason.
+- A file is untidy when its formatter would change it. That is `jb cleanupcode` for C#, Ruff for Python, Biome for JavaScript, and PSScriptAnalyzer for PowerShell. Each untidy file counts as one warning, so another formatting problem in it passes.
+- The check runs the same rules on the base branch and on the pull request. A finding that is on both never blocks, even when its line moves. If you edit the code that a finding points at, the finding counts as new.
+- Each badge shows the total for every file that the check read, then any change from the base branch. Suggestions never block.
 - Inspection runs `jb inspectcode`. The rules are in [`HaydenReeve/.github`](https://github.com/HaydenReeve/.github).
 
 </details>

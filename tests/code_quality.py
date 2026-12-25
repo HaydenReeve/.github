@@ -2,8 +2,8 @@
 
 from pull_request import PullRequest
 
-SCOPE, INSPECT_HEAD, INSPECT_BASE, REPORT = (
-    "Find the changed files", "Inspect the pull request", "Inspect the base commit", "Report")
+SCOPE, LINT, INSPECT_HEAD, INSPECT_BASE, REPORT = (
+    "Find the changed files", "Lint", "Inspect the pull request", "Inspect the base commit", "Report")
 
 
 def pull_request(folder, solution="App.sln", tools=None):

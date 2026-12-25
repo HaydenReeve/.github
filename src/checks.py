@@ -9,11 +9,41 @@ import sys
 from collections import Counter, defaultdict
 from collections.abc import Callable
 from dataclasses import dataclass, field, replace
-from functools import cache
+from functools import cache, partial
 from pathlib import Path
 from urllib.parse import quote, unquote
 
-TOOLS = COMPILER, INSPECTION, CLEANUP = "compiler", "inspection", "cleanup"
+
+@dataclass(frozen=True)
+class Linter:
+    """A tool that lints one language and tidies its files."""
+
+    language: str
+    version: str
+    suffixes: tuple[str, ...]
+    # The command that a person runs to tidy files, and the options in it that the check uses too.
+    command: str
+    tidy: str = ""
+    between: str = " "
+
+
+# The .NET tools need a build, and the others only read the files.
+DOTNET = COMPILER, INSPECTION, CLEANUP = "compiler", "inspection", "cleanup"
+RUFF, BIOME, SCRIPT_ANALYZER, FORMATTING = "Ruff", "Biome", "PSScriptAnalyzer", "formatting"
+LINTERS = {
+    RUFF: Linter("Python", "0.17.8", (".py", ".pyi"), "uvx ruff@{version} {tidy} {files}",
+                 "format --isolated --line-length=120"),
+    BIOME: Linter("JavaScript", "2.6.12", (".js", ".mjs", ".cjs", ".ts", ".mts", ".cts", ".jsx", ".tsx"),
+                  "npx '@biomejs/biome@{version}' {tidy} {files}",
+                  "format --write --indent-style=space --line-width=120 --javascript-formatter-quote-style=single"),
+    SCRIPT_ANALYZER: Linter(
+        "PowerShell", "1.25.0", (".ps1", ".psm1", ".psd1"),
+        "{files} | ForEach-Object {{ Set-Content -LiteralPath $_ "
+        "(Invoke-Formatter (Get-Content -LiteralPath $_ -Raw)) -NoNewline }}",
+        between=", "),
+}
+# A tool that isn't in this list has no result to miss, so the check would pass without it.
+TOOLS = (*DOTNET, *LINTERS, FORMATTING)
 # An error or a warning that the pull request introduces blocks it. A suggestion never does.
 BLOCKING = ("error", "warning")
 LEVELS = (*BLOCKING, "suggestion")
@@ -97,9 +127,8 @@ class Verdict:
 
     @property
     def to_fix(self) -> int:
-        """Counts what blocks once every tool finishes. A base branch that doesn't build shows nothing to be new."""
-        return (0 if self.base_broken else len(blocking(self.known))) + len(self.change.outside) + len(
-            self.change.unexplained)
+        """Counts what blocks once every tool finishes."""
+        return len(blocking(self.compared)) + len(self.change.outside) + len(self.change.unexplained)
 
     @property
     def passes(self) -> bool:
@@ -109,6 +138,11 @@ class Verdict:
     def known(self) -> list[Finding]:
         """The new findings, except from a tool in `unfinished`. The check can't tell which of its findings are new."""
         return [finding for finding in self.new if finding.tool not in self.unfinished]
+
+    @property
+    def compared(self) -> list[Finding]:
+        """The findings in `known` that block. A base branch that doesn't build shows no .NET finding to be new."""
+        return [finding for finding in self.known if not (self.base_broken and finding.tool in DOTNET)]
 
 
 @dataclass(frozen=True)
@@ -122,6 +156,7 @@ class Context:
     sha: str
     # The file names that more than one path in the comment ends in.
     repeated: frozenset[str] = frozenset()
+    solution: str = ""
 
 
 # ---- Parsing --------------------------------------------------------------------------------------------------------
@@ -180,7 +215,7 @@ def parse_build(log: str, root: Path) -> list[Finding]:
     return sorted(findings.values(), key=lambda finding: (finding.path, finding.line, finding.rule))
 
 
-def parse_inspection(sarif: str, root: Path) -> list[Finding]:
+def parse_inspection(sarif: str, root: Path, tool: str = INSPECTION) -> list[Finding]:
     runs = json.loads(sarif)["runs"]
     if not runs or not all(call["executionSuccessful"] for run in runs for call in run.get("invocations", [])):
         raise ValueError("The inspection report doesn't contain a successful run.")
@@ -188,20 +223,21 @@ def parse_inspection(sarif: str, root: Path) -> list[Finding]:
     for result in (result for run in runs for result in run["results"]):
         # A finding about the whole solution has no place.
         place = (result.get("locations") or [{}])[0].get("physicalLocation", {})
-        path = unquote(place.get("artifactLocation", {}).get("uri", ""))
+        # A linter gives the whole path, which differs between the two sides.
+        path = unquote(place.get("artifactLocation", {}).get("uri", "")).rpartition(f"{root.as_posix()}/")[2]
         region = [place.get("region", {}).get(key, 0) for key in ("startLine", "startColumn", "endLine", "endColumn")]
-        message = result["message"]["text"]
+        message = result["message"]["text"].replace(f"{root.as_posix()}/", "")
         flagged = flagged_text(root / path, *region) if all(region) else ""
-        findings.append(Finding(INSPECTION, path, region[0], result["ruleId"], message, SARIF_LEVELS[result["level"]],
+        findings.append(Finding(tool, path, region[0], result["ruleId"], message, SARIF_LEVELS[result["level"]],
                                 flagged or message))
     return sorted(findings, key=lambda finding: (finding.path, finding.line))
 
 
-def parse_cleanup(diff: str, _root: Path) -> list[Finding]:
+def parse_cleanup(diff: str, _root: Path, tool: str = CLEANUP) -> list[Finding]:
     """Gives each file that cleanup changes one finding. With `flagged` empty, an untidy file pairs with itself."""
     parts = re.split(r"^(?=diff --git )", diff, flags=re.MULTILINE)
-    return [Finding(CLEANUP, change[1], int(change[2]) + change[3].count("\n"), "",
-                    "Untidy file. Cleanup changes this line first.", "warning", "", part)
+    return [Finding(tool, change[1], int(change[2]) + change[3].count("\n"), "",
+                    "Untidy file. Its formatter changes this line first.", "warning", "", part)
             for part in parts if (change := FIRST_CHANGE.search(part))]
 
 
@@ -212,7 +248,7 @@ def without_repeats(findings: list[Finding]) -> list[Finding]:
             (finding.path, finding.line, finding.rule.removeprefix("CSharpWarnings::")) not in known]
 
 
-# The suppressions that the check looks for, in C# and in the files that set up a build.
+# The suppressions that the check looks for, in code and in the files that set up a build.
 SUPPRESSIONS = {
     ".cs": re.compile(
         r"#\s*pragma\s+warning\s+disable|#\s*nullable\s+disable|(?://|/\*)\s*ReSharper\s+disable|//\s*@formatter:off|"
@@ -223,11 +259,19 @@ SUPPRESSIONS = {
         r"Analysis(?:Mode|Level)\w*)(?:=|\b[^>]*>)\s*(?:disable|false|annotations|"
         r"(?:[\w.]+-)?(?:none|AllDisabledByDefault))", re.IGNORECASE)}
 SUPPRESSIONS |= dict.fromkeys((".props", ".targets", ".rsp", ".user"), SUPPRESSIONS[".csproj"])
-# A reason on the suppression's own line, either in a second comment or after a dash.
-REASON = re.compile(r"(?://|<!--|\s[-\u2013\u2014]+\s)(.*)")
-# The arguments of an attribute. Text in quotes can contain a bracket too.
-ARGUMENTS = re.compile(r'(?:"(?:\\.|[^"\\])*"|\([^()"]*\)|[^"()])*')
-JUSTIFICATION = re.compile(r'\bJustification\s*=\s*"((?:\\.|[^"\\])*)"')
+SUPPRESSIONS |= dict.fromkeys(LINTERS[RUFF].suffixes, re.compile(
+    # The names of the rules aren't a reason.
+    r"#\s*(?:(?:(?:ruff|flake8)\s*:\s*)?noqa(?:\s*:\s*[A-Z]+\d+(?:[\s,]+[A-Z]+\d+)*)?|"
+    r"ruff\s*:\s*(?:file-ignore|ignore|disable)\s*\[[^\]]*\]?|fmt\s*:\s*(?:off|skip)|yapf\s*:\s*disable|"
+    r"isort\s*:\s*(?:skip_file|skip|off))", re.IGNORECASE))
+SUPPRESSIONS |= dict.fromkeys(LINTERS[BIOME].suffixes, re.compile(r"\bbiome-ignore(?!-end)[\w-]*"))
+SUPPRESSIONS |= dict.fromkeys(LINTERS[SCRIPT_ANALYZER].suffixes, re.compile(
+    r"\bSuppressMessage(?:Attribute)?\s*\(", re.IGNORECASE))
+# A reason on the suppression's own line, either in a second comment or after a dash or a colon.
+REASON = re.compile(r"(?://|<!--|#\s|:\s|\s[-\u2013\u2014]+\s)(.*)")
+# The arguments of an attribute. Text in quotes can contain a bracket too, and PowerShell has text in single quotes.
+ARGUMENTS = re.compile(r"""(?:"(?:\\.|[^"\\])*"|'[^']*'|\([^()"]*\)|[^"'()])*""")
+JUSTIFICATION = re.compile(r"""\bJustification\s*=\s*(?:"((?:\\.|[^"\\])*)"|'((?:''|[^'])*)')""")
 # The start of a comment, but not of a documentation comment, which describes the code instead of giving a reason.
 COMMENT = re.compile(r"//(?!/)|#\s")
 # How many lines a reason or an attribute can cover.
@@ -271,12 +315,15 @@ def silenced(hunk: str, mark: str, path: str, pattern: re.Pattern[str]) -> list[
             whole = "\n".join(codes[index:index + REACH])
             end = ARGUMENTS.match(whole, match.end()).end()
             justification = JUSTIFICATION.search(whole, match.end(), end)
-            reason = words(justification[1]) if justification else ""
+            reason = words(justification[1] or justification[2] or "") if justification else ""
             rest = whole[end:].split("\n")[0]
             code = " ".join((whole[:end] + rest).split())
         own = REASON.search(rest)
-        reason = reason or own and words(own[1]) or comment_above(
-            codes[max(0, index - REACH):index], pattern, path)
+        reason = reason or own and words(own[1])
+        if path.lower().endswith(LINTERS[RUFF].suffixes):
+            # The suppression shares its line with code, and Ruff reads a reason without a mark in front of it.
+            code, reason = code[match.start():], reason or words(rest)
+        reason = reason or comment_above(codes[max(0, index - REACH):index], pattern, path)
         found.append(Suppression(path, start + index, code, reason))
     return found
 
@@ -329,8 +376,10 @@ def compare(base: Side, head: Side, change: Change) -> Verdict:
         return finding.tool, finding.level, path, finding.rule or VERSION.sub("", finding.message), finding.flagged
 
     unpaired = defaultdict(list)
-    # The other tools need a build, so a base branch that doesn't build has nothing to pair with.
-    for finding in () if base.broken else base.findings:
+    for finding in base.findings:
+        # A base branch that doesn't build has no .NET finding to pair with.
+        if base.broken and finding.tool in DOTNET:
+            continue
         unpaired[key(finding, change.moved.get(finding.path, finding.path))].append(finding)
     # A finding with the same message pairs first. Otherwise a second version of it could pass as the old one.
     paired = set()
@@ -344,8 +393,8 @@ def compare(base: Side, head: Side, change: Change) -> Verdict:
     old = [finding for index, finding in enumerate(head.findings) if index in paired]
     new = [finding for index, finding in enumerate(head.findings) if index not in paired]
     fixed = [finding for findings in unpaired.values() for finding in findings
-             if not head.broken and finding.tool not in head.unfinished]
-    missing = head.unfinished if base.broken else head.unfinished | base.unfinished
+             if finding.tool not in head.unfinished and not (head.broken and finding.tool in DOTNET)]
+    missing = head.unfinished | base.unfinished
     return Verdict(new, old, fixed, [tool for tool in TOOLS if tool in missing], head.broken, base.broken,
                    COMPILER in base.unfinished, change)
 
@@ -397,22 +446,23 @@ def link(path: str, line: int, context: Context) -> str:
 
 def badges(verdict: Verdict, context: Context) -> str:
     """Shows each level's total and net change, and each tool that did not finish."""
+    unfinished = [badge(tool, "did not finish", RED, context.run) for tool in verdict.unfinished]
     if verdict.broken:
-        return badge("build", "failed", RED, context.run)
+        return " ".join([badge("build", "failed", RED, context.run), *unfinished])
     if verdict.base_missing:
         return badge("base branch", "no result", RED, context.run)
     # A side with a missing result can't give a fair count to compare with.
     comparable = not (verdict.unfinished or verdict.base_broken)
     strip = []
-    # The other tools need a build, so there is nothing to count without a compiler result.
+    # The other .NET tools need a build, so the count is too low without a compiler result.
     for level in LEVELS if COMPILER not in verdict.unfinished else ():
         new, old, fixed = (sum(finding.level == level for finding in findings)
                            for findings in (verdict.new, verdict.old, verdict.fixed))
         net = f" {'+' if new > fixed else '−'}{abs(new - fixed):,}" if comparable and new != fixed else ""
-        blocks = not verdict.base_broken and any(finding.level == level for finding in blocking(verdict.known))
+        blocks = any(finding.level == level for finding in blocking(verdict.compared))
         colour = RED if blocks else GREEN if fixed > new else GREY
         strip.append(badge(f"{level}s", f"{new + old:,}{net}", colour, context.run))
-    return " ".join(strip + [badge(tool, "did not finish", RED, context.run) for tool in verdict.unfinished])
+    return " ".join(strip + unfinished)
 
 
 def capped(lines: list[str]) -> list[str]:
@@ -435,26 +485,46 @@ def mistake(error: Finding) -> bool:
     return error.path.lower().endswith(".cs") or bool(MISTAKE.match(error.rule)) and error.rule not in INTERRUPTED
 
 
+def tidy_commands(findings: list[Finding]) -> list[str]:
+    """Gives the command for each language that tidies these files."""
+    commands = []
+    for linter in LINTERS.values():
+        # PowerShell reads a curly quote as a straight one. A doubled quote can't end the text in either shell.
+        files = ["'" + re.sub("(['\u2018-\u201b])", r"\1\1", finding.path) + "'"
+                 for finding in findings if finding.path.lower().endswith(linter.suffixes)]
+        if files:
+            commands.append(linter.command.format(version=linter.version, tidy=linter.tidy,
+                                                  files=linter.between.join(files)))
+    return commands
+
+
 def results(verdict: Verdict, new: list[Finding], context: Context) -> list[str]:
     """Lists the errors and warnings, under a heading for each tool."""
+    lines = []
     if verdict.broken:
         errors = build_errors(verdict.new)
-        return [f"- ❌ **{plural(len(errors), 'build error')}**", *finding_lines(errors, context),
-                *unchecked(verdict.change, context)]
-    lines, mark, new_, newly = [], *(("⚠️", "", "") if verdict.base_broken else ("❌", "new ", "newly "))
+        lines += [f"- ❌ **{plural(len(errors), 'build error')}**", *finding_lines(errors, context)]
+        new = [finding for finding in new if finding.tool not in DOTNET]
     for tool in TOOLS:
         found = [finding for finding in new if finding.tool == tool]
+        if not found:
+            continue
+        mark, new_, newly = ("⚠️", "", "") if verdict.base_broken and tool in DOTNET else ("❌", "new ", "newly ")
         counts = Counter(finding.level for finding in found)
-        if found:
-            title = " and ".join(plural(counts[level], f"{newly}untidy file" if tool == CLEANUP else
-                                        f"{new_}{tool} {level}") for level in BLOCKING if counts[level])
-            lines += [f"- {mark} **{title}**", *finding_lines(found, context)]
-        if found and tool == CLEANUP:
+        title = " and ".join(plural(counts[level], f"{newly}untidy file" if tool in (CLEANUP, FORMATTING) else
+                                    f"{new_}{tool} {level}") for level in BLOCKING if counts[level])
+        lines += [f"- {mark} **{title}**", *finding_lines(found, context)]
+        if tool == CLEANUP:
             lines += ["", "  These commands clean up the whole solution, including files that were untidy before this "
                       "pull request. Commit only the files listed above. The job log lists every file and shows each "
                       "change.", "", "  ```sh", "  dotnet tool restore",
-                      f'  dotnet jb cleanupcode {context.target} --include="**/*.cs" --profile="Custom: Full Cleanup" '
-                      '--disable-settings-layers="GlobalAll;GlobalPerProduct"', "  ```"]
+                      (f'  dotnet jb cleanupcode {context.solution} --include="**/*.cs" '
+                       '--profile="Custom: Full Cleanup" --disable-settings-layers="GlobalAll;GlobalPerProduct"'),
+                      "  ```"]
+        if tool == FORMATTING:
+            lines += ["", ("  To tidy the files listed above, run this at the root of the repository. The job log shows "
+                      "each change. See [what each command needs](https://github.com/HaydenReeve/.github#tidy-a-file)."),
+                      "", "  ```sh", *(f"  {command}" for command in tidy_commands(found[:LIST_LIMIT])), "  ```"]
     return lines + unchecked(verdict.change, context)
 
 
@@ -470,7 +540,7 @@ def unchecked(change: Change, context: Context) -> list[str]:
     if change.outside:
         lines += [f"- ❌ **{plural(len(change.outside), 'project')} outside the solution**",
                   *capped([f"  - {link(path, 0, context)}" for path in change.outside]), "",
-                  f"  No tool checks these projects. Add each one with `dotnet sln {context.target} add <project>`.",
+                  f"  No tool checks these projects. Add each one with `dotnet sln {context.solution} add <project>`.",
                   ""]
     if change.unexplained:
         lines += [f"- ❌ **{plural(len(change.unexplained), 'new suppression')} without a reason**",
@@ -549,8 +619,8 @@ def details(verdict: Verdict, context: Context, enforces: list[str]) -> list[str
 def markdown(verdict: Verdict, context: Context) -> str:
     context = with_repeated(context, verdict)
     new, old, fixed = (blocking(findings) for findings in (verdict.known, verdict.old, verdict.fixed))
-    uncompared = ("The base branch doesn't build, so the check couldn't compare these findings with it. They don't "
-                  "block merging.")
+    uncompared = ("The base branch doesn't build, so the check couldn't compare the findings marked ⚠️ with it. They "
+                  "don't block merging.")
     if verdict.passes and new:
         title = f"✅ Code quality passes: {plural(len(new), 'finding')} not compared"
         summary = ["### Results", "", "> [!NOTE]", f"> {uncompared}", "", *results(verdict, new, context), ""]
@@ -562,8 +632,8 @@ def markdown(verdict: Verdict, context: Context) -> str:
                                             "a tool did not finish" if verdict.unfinished else
                                             f"{verdict.to_fix:,} to fix")
         if verdict.broken:
-            reasons = ["The base branch doesn't build either. Fix every error below to merge." if verdict.base_broken
-                       else "Fix every error below to merge. The other tools need a build, so they did not run."]
+            reasons = ["The base branch doesn't build either. Fix every item marked ❌ to merge." if verdict.base_broken
+                       else "Fix every item marked ❌ to merge. Inspection and cleanup need a build, so they did not run."]
             if not all(map(mistake, build_errors(verdict.new))):
                 reasons += ["Run the job again first, because a failed download or a crash can cause these errors."]
         elif verdict.unfinished:
@@ -574,24 +644,24 @@ def markdown(verdict: Verdict, context: Context) -> str:
                        f"[workflow run]({context.run}) and read the output of the Check step from the top. The first "
                        "error there says why.", *["Fix every item marked ❌ too."] * bool(verdict.to_fix)]
         else:
-            reasons = fix_request(new, fixed)
-        if new and verdict.base_broken and not verdict.broken:
+            reasons = fix_request(blocking(verdict.compared), fixed)
+        if len(new) > len(blocking(verdict.compared)) and not verdict.broken:
             reasons += [uncompared]
         summary = ["### Results", "", "> [!CAUTION]", f"> **Blocks merging.** {' '.join(reasons)}", "",
                    *results(verdict, new, context), ""]
     summary += to_read(verdict.change, context)
     return "\n".join([f"## {title}", "", badges(verdict, context), "", *summary, *details(verdict, context, [
-        "- A new error or warning from the compiler or from inspection fails the check. So does a tidy file that "
-        "becomes untidy, a failed build, a tool that doesn't finish, or a project outside the solution.",
-        "- A suppression silences a rule, such as with `#pragma warning disable` or `NoWarn`. A new one needs a "
-        "written reason.",
-        "- A file is untidy when `jb cleanupcode` would change it. Each untidy file counts as one warning, so another "
-        "formatting problem in it passes.",
-        "- The check runs the same rules on the base branch and on the pull request. A finding that is on both never "
-        "blocks, even when its line moves. If you edit the code that a compiler or inspection finding points at, the "
-        "finding counts as new.",
-        "- Each badge shows the total for the whole solution, then any change from the base branch. Suggestions never "
-        "block.",
+        ("- A new error or warning from the compiler, inspection, or a linter fails the check. So does a tidy file that "
+         "becomes untidy, a failed build, a tool that doesn't finish, or a project outside the solution."),
+        ("- A suppression silences a rule, such as with `#pragma warning disable`, `NoWarn`, `noqa`, or `biome-ignore`. "
+         "A new one needs a written reason."),
+        ("- A file is untidy when its formatter would change it. That is `jb cleanupcode` for C#, Ruff for Python, "
+         "Biome for JavaScript, and PSScriptAnalyzer for PowerShell. Each untidy file counts as one warning, so another "
+         "formatting problem in it passes."),
+        ("- The check runs the same rules on the base branch and on the pull request. A finding that is on both never "
+         "blocks, even when its line moves. If you edit the code that a finding points at, the finding counts as new."),
+        ("- Each badge shows the total for every file that the check read, then any change from the base branch. "
+         "Suggestions never block."),
         "- Inspection runs `jb inspectcode`. The rules are in "
         "[`HaydenReeve/.github`](https://github.com/HaydenReeve/.github)."])])
 
@@ -604,14 +674,22 @@ RESULTS: dict[str, tuple[str, Callable[[str, Path], list[Finding]]]] = {
     COMPILER: ("build.log", parse_build),
     INSPECTION: ("inspection.sarif", parse_inspection),
     CLEANUP: ("cleanup.diff", parse_cleanup),
+    **{tool: (f"{tool}.sarif", partial(parse_inspection, tool=tool)) for tool in LINTERS},
+    FORMATTING: ("formatting.diff", partial(parse_cleanup, tool=FORMATTING)),
 }
+
+
+def needed(out: Path) -> list[str]:
+    """Reads which tools this pull request needs. Without that list the first step failed, so every tool is missing."""
+    return read(out / "tools").split() or list(TOOLS)
 
 
 def read_side(folder: Path) -> Side:
     """Reads each tool's result. A result that is missing or unreadable means that the tool did not finish."""
     findings, unfinished, root = [], set(), (folder / "tree").resolve()
     side = "the base branch" if folder.name == "base" else "the pull request"
-    for tool, (name, parse) in RESULTS.items():
+    for tool in needed(folder.parent):
+        name, parse = RESULTS[tool]
         try:
             # Reading bytes keeps a carriage return without a line feed, which would otherwise split a line of the diff
             # in two.
@@ -621,8 +699,10 @@ def read_side(folder: Path) -> Side:
                 raise ValueError(f"The build didn't finish. {failure.message} {failure.rule}".rstrip())
             findings += found
         except (OSError, ValueError, LookupError, TypeError) as error:
-            print(f"The {tool} step needs a build, so it did not run on {side}." if build_errors(findings) else
-                  f"::error::No {tool} result for {side}: {type(error).__name__}: {error}")
+            if tool in DOTNET and build_errors(findings):
+                print(f"The {tool} step needs a build, so it did not run on {side}.")
+                continue
+            print(f"::error::No {tool} result for {side}: {type(error).__name__}: {error}")
             unfinished.add(tool)
     return Side(without_repeats(findings), unfinished)
 
@@ -646,9 +726,10 @@ def run_context(target: str) -> Context:
 
 def log(verdict: Verdict) -> None:
     """Lists everything in the job log, because the comment stops a long list."""
+    compared = set(verdict.compared)
     for state, findings in (("new", verdict.new), ("old", verdict.old), ("fixed", verdict.fixed)):
         for finding in findings:
-            uncompared = findings is verdict.new and (verdict.base_broken or finding.tool in verdict.unfinished)
+            uncompared = findings is verdict.new and finding not in compared
             print(f"{'uncompared' if uncompared else state} {finding.level}: {finding.path}:{finding.line}: "
                   f"{finding.message} {finding.rule}".rstrip())
             if finding.diff and findings is verdict.new:
@@ -669,7 +750,10 @@ def report(out: Path) -> int:
                     parse_suppressions(read(out / "changes.diff").replace("\0", "")),
                     read(out / "head" / "outside").splitlines(), read(out / "checks").split("\0")[:-1])
     verdict = compare(read_side(out / "base"), read_side(out / "head"), change)
-    publish(out, markdown(verdict, run_context(os.environ["SOLUTION"])))
+    solution = os.environ["SOLUTION"]
+    target = ", ".join([solution] * (COMPILER in needed(out)) + [
+        linter.language for tool, linter in LINTERS.items() if tool in needed(out)])
+    publish(out, markdown(verdict, replace(run_context(target), solution=solution)))
     log(verdict)
     return 0 if verdict.passes else 1
 
