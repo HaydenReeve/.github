@@ -182,10 +182,12 @@ function Test-Diff([string[]]$DiffLines, [string]$Prefix) {
 }
 
 # Gives the changed files and the changed lines of a diff. PowerShell splits a
-# command's output at a lone carriage return, so git writes the diff to a file.
+# command's output at a lone carriage return, so git writes the diff to a file. It runs
+# in the empty repository, because in a working folder it can read a staged file from
+# disk, with other line endings.
 function Get-Diff([string[]]$GitArgs) {
     $file = Join-Path $temp 'diff'
-    git -c core.quotePath=false @GitArgs --raw --patch -U0 --dst-prefix=b/ --no-color --no-ext-diff "--output=$file"
+    git -C $repository -c core.quotePath=false @GitArgs --raw --patch -U0 "--output=$file"
     if ($LASTEXITCODE -ne 0) { Fail "git $GitArgs did not finish" }
     return [IO.File]::ReadAllText($file) -split "`n"
 }
@@ -207,7 +209,7 @@ function Test-Commit([string]$Sha) {
 # When a scan stops early, gitleaks can still exit with 0 and only log an error.
 function Find-Credential([string[]]$ScanArgs) {
     $output = gitleaks @ScanArgs "--config=$(Join-Path $PSScriptRoot 'gitleaks.toml')" --ignore-gitleaks-allow `
-        "--gitleaks-ignore-path=$emptyTree" --redact --no-banner --log-level error --exit-code 0 `
+        "--gitleaks-ignore-path=$repository" --redact --no-banner --log-level error --exit-code 0 `
         --report-format json --report-path - 2>&1
     $log, $json = @($output).Where({ $_ -is [Management.Automation.ErrorRecord] }, 'Split')
     if ($LASTEXITCODE -ne 0 -or $log) {
@@ -219,7 +221,7 @@ function Find-Credential([string[]]$ScanArgs) {
 
 # Adds a finding for each credential in the files of the commits or the index.
 function Test-FileCredential([string[]]$ScanArgs) {
-    foreach ($leak in Find-Credential (@('git', $emptyTree) + $ScanArgs)) {
+    foreach ($leak in Find-Credential (@('git', $repository) + $ScanArgs)) {
         $commit = $leak.Commit ? "$($leak.Commit.Substring(0, 7)):" : ''
         Add-FileFinding 'credential' "$commit$($leak.File)" $leak.StartLine
     }
@@ -252,40 +254,84 @@ function Test-TextCredential {
             Sort-Object -Unique) { Add-TextFinding 'credential' $texts[$index] }
 }
 
-# Scans every commit in a range, and gives the number of commits.
-function Test-Range([string[]]$Range) {
-    $commits = @(git rev-list @Range)
+# Points Git and gitleaks at an empty repository that borrows the original's objects. A
+# setting, an attribute, or a .gitleaksignore file can hide text from a scan or change
+# how it looks, and none of them reaches this repository. The commits to scan are under
+# refs/new, and the ones to leave out are under refs/old.
+function Enter-Repository([string[]]$Range) {
+    if ($Range) {
+        $commits = @(git rev-parse @Range)
+        if ($LASTEXITCODE -ne 0) { Fail 'git could not find the commits' }
+    }
+    $format, $objects, $shallow = git rev-parse --path-format=absolute --show-object-format `
+        --git-path objects --git-path shallow
+    if ($LASTEXITCODE -ne 0) { Fail 'git could not find the repository' }
+
+    # A Git that comes with another program finds its own commands with this variable.
+    Get-ChildItem env:GIT_* | Where-Object Name -NE 'GIT_EXEC_PATH' | Remove-Item
+    $env:GIT_CONFIG_NOSYSTEM = $env:GIT_ATTR_NOSYSTEM = 1
+    # Without this one setting, Git for Windows can't read an object at a long path.
+    $env:GIT_CONFIG_GLOBAL = Join-Path $temp 'settings'
+    [IO.File]::WriteAllText($env:GIT_CONFIG_GLOBAL, "[core]`n`tlongpaths = true`n")
+    # Git also looks for the user's attributes here.
+    $env:XDG_CONFIG_HOME = $temp
+    $env:GIT_DEFAULT_REF_FORMAT = 'files'
+    # Gitleaks takes any hint from Git for an error.
+    $env:GIT_ADVICE = 0
+    git init --quiet --bare --template= "--object-format=$format" $repository
+    if ($LASTEXITCODE -ne 0) { Fail 'git could not make a repository for the scan' }
+    [IO.File]::WriteAllText("$repository/objects/info/alternates", "$objects`n")
+    if (Test-Path -LiteralPath $shallow) { Copy-Item -LiteralPath $shallow $repository }
+    $n = 0
+    $refs = foreach ($commit in $commits) {
+        $n++
+        $commit.StartsWith('^') ? "$($commit.Substring(1)) refs/old/$n`n" : "$commit refs/new/$n`n"
+    }
+    [IO.File]::WriteAllText("$repository/packed-refs", -join $refs)
+
+    $env:GIT_DIR = $repository
+    # Points Git at the empty tree for attributes. Git 2.41 and gitleaks then ignore
+    # the repository's .gitattributes, which could hide a text file from the diff. The
+    # tree's name depends on whether the repository uses SHA-1 or SHA-256.
+    $env:GIT_ATTR_SOURCE = git hash-object -t tree /dev/null
+    if ($LASTEXITCODE -ne 0) { Fail 'git could not name the empty tree' }
+}
+
+# Scans every new commit, and gives their number.
+function Test-Range {
+    $range = '--glob=refs/new', '--not', '--glob=refs/old'
+    $commits = @(git rev-list @range)
     if ($LASTEXITCODE -ne 0) { Fail 'git could not read the commits' }
     foreach ($sha in $commits) { Test-Commit $sha }
-    if ($commits) { Test-FileCredential "--log-opts=--diff-merges=remerge $Range" }
+    if ($commits) { Test-FileCredential "--log-opts=--diff-merges=remerge $range" }
     return $commits.Count
 }
 
 # --- Modes -----------------------------------------------------------------------
 
 $temp = Join-Path ([IO.Path]::GetTempPath()) "leakguard-$([guid]::NewGuid())"
-$emptyTree = Join-Path $temp 'tree'
-$null = New-Item -ItemType Directory $emptyTree
+$repository = Join-Path $temp 'repository'
+$null = New-Item -ItemType Directory $temp
 try {
-    # Gitleaks always obeys a .gitleaksignore file in the folder it scans. So it
-    # scans an empty folder, and these point it at the commits and the index.
-    $env:GIT_DIR, $env:GIT_INDEX_FILE = git rev-parse --path-format=absolute --git-dir --git-path index
-    if ($LASTEXITCODE -ne 0) { Fail 'git could not find the repository' }
-    # Points Git at the empty tree for attributes. Git 2.41 and gitleaks then ignore
-    # the repository's .gitattributes, which could hide a text file from the diff. The
-    # tree's name depends on whether the repository uses SHA-1 or SHA-256.
-    $env:GIT_ATTR_SOURCE = git hash-object -t tree /dev/null
-    if ($LASTEXITCODE -ne 0) { Fail 'git could not name the empty tree' }
-
     if ($Mode -eq 'pre-commit') {
         $scope = 'staged changes'
+        $head = git rev-parse --verify --quiet HEAD
+        $index, $gitFolder = git rev-parse --path-format=absolute --git-path index --git-dir
+        if ($LASTEXITCODE -ne 0) { Fail 'git could not find the staged files' }
+        Enter-Repository
+        if ($head) { [IO.File]::WriteAllText("$repository/HEAD", "$head`n") }
+        if (Test-Path -LiteralPath $index) { Copy-Item -LiteralPath $index "$repository/index" }
+        # Git can keep part of a large index in a second file.
+        Get-ChildItem -LiteralPath $gitFolder -Filter 'sharedindex.*' | Copy-Item -Destination $repository
         Test-Diff (Get-Diff 'diff', '--cached') ''
         Test-FileCredential '--pre-commit', '--staged'
         Test-TextCredential
     }
     elseif ($Mode -eq 'ci') {
         $range, $textFile = $HookArgs
-        $scope = "$(Test-Range $range) commit(s)"
+        if (-not $range) { Fail 'ci needs a range of commits' }
+        Enter-Repository $range
+        $scope = "$(Test-Range) commit(s)"
         if ($textFile) {
             $n = 1
             foreach ($line in @(Get-Content -LiteralPath $textFile -Encoding utf8)) { Test-Text $line "text:$n"; $n++ }
@@ -310,8 +356,12 @@ try {
             Test-Text $remoteRef "$($localSha.Substring(0, 7)):branch name:$n"
             $n++
         }
-        $commitCount = $tips ? (Test-Range ($tips + $exclude)) : 0
-        if ($tips) { Test-TextCredential }
+        $commitCount = 0
+        if ($tips) {
+            Enter-Repository ($tips + $exclude)
+            $commitCount = Test-Range
+            Test-TextCredential
+        }
         $scope = "$commitCount pushed commit(s)"
     }
 }
