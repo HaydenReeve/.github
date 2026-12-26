@@ -115,9 +115,9 @@ class RepositoryTest(unittest.TestCase):
         self.git("commit", "-qnm", message)
         return self.git("rev-parse", "--short=7", "HEAD")
 
-    def break_gitleaks(self):
-        (self.temp / "bin").mkdir()
-        (self.temp / "bin" / "gitleaks.ps1").write_text("exit 1")
+    def break_gitleaks(self, script="exit 1"):
+        (self.temp / "bin").mkdir(exist_ok=True)
+        (self.temp / "bin" / "gitleaks.ps1").write_text(script)
         self.env["PATH"] = f"{self.temp / 'bin'}{os.pathsep}{self.env['PATH']}"
 
     def assert_nothing_private(self, output, *allowed):
@@ -267,8 +267,22 @@ class HookTests(RepositoryTest):
         self.git("push", "origin", "HEAD:refs/heads/main")
         self.git("push", "origin", f":refs/heads/{HANDLE.lower()}/notes")
 
+    def test_lets_a_long_list_of_clean_names_through(self):
+        """Gitleaks reads a long text in parts, and this length once cut the end of the text in two."""
+        names = [f"{number:0169}" for number in range(244)] + [f"{244:0179}"]
+        self.stage(dict.fromkeys(names, ""))
+        self.git("commit", "-m", "Added files")
+
+    def test_scans_from_a_temp_folder_with_brackets_in_its_name(self):
+        folder = self.temp / "my [temp]"
+        folder.mkdir()
+        self.env |= dict.fromkeys(("TEMP", "TMP", "TMPDIR"), str(folder))
+        self.stage({"b.txt": "two\n"})
+        self.git("commit", "-m", "Added a file")
+        self.assertEqual(list(folder.iterdir()), [])
+
     def test_refuses_a_commit_that_it_cannot_check(self):
-        self.stage({"a.txt": "two\n"})
+        self.stage({"a.txt": "two\n", "new.txt": ""})
         for name in ("denylist", "allowlist"):
             self.git("config", f"leakguard.{name}", str(self.temp / "missing"))
             self.assertIn(f"leakguard: {name}", self.run_git("commit", "-m", "Changed a file").stdout)
@@ -276,8 +290,11 @@ class HookTests(RepositoryTest):
         self.configure("--unset", "leakguard.denylist")
         self.assertIn("leakguard: denylist", self.run_git("commit", "-m", "Changed a file").stdout)
         self.configure("leakguard.denylist", str(self.temp / "denylist"))
-        self.break_gitleaks()
-        self.assertIn("gitleaks did not finish", self.run_git("commit", "-m", "Changed a file").stdout)
+        # Gitleaks exits with 0 and doesn't report a credential when Git stops early, or when it can't open a file. It
+        # logs an error only for the first one.
+        for script in ("exit 1", "git cat-file blob missing; '[]'; exit 0", "'[]'; exit 0"):
+            self.break_gitleaks(script)
+            self.assertIn("gitleaks did not finish", self.run_git("commit", "-m", "Changed a file").stdout)
         self.assertIn("Base", self.git("log", "--format=%s"))
         self.assertNotIn("Changed", self.git("log", "--format=%s"))
 
