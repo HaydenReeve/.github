@@ -292,6 +292,7 @@ It reads every Markdown file, the comments in code, and the pull request's title
 | --- | --- |
 | A new error or warning in a Markdown file or a code comment | Fails, even when the pull request fixes another one |
 | An error or a warning in the title or the description | Fails, and the check runs again when you edit them |
+| The footer that a Claude cloud session adds to the owner's description | Deleted from the description before the check reads it |
 | A finding that is also on the base branch, even when its line moved or its file has a new name | Passes |
 | A new suggestion | Passes |
 | A new suppression without a reason | Fails |
@@ -346,6 +347,7 @@ The same action comments on an issue when its title or description breaks a rule
 | --- | --- |
 | An error or a warning in the title or the description | One comment, and the run still passes |
 | Only suggestions, or nothing to fix | No comment |
+| The footer that a Claude cloud session adds to the owner's issue | Deleted from the issue before the check reads it |
 | An issue from anyone but the owner, a member, or a collaborator | Not read |
 | A download that fails | The run fails and removes any older comment, because the text may have changed since |
 
@@ -366,6 +368,8 @@ Some text that breaks a rule can still pass, and some old text can block.
 - When a pull request mends front matter that Vale couldn't read, an old fault inside it counts as new.
 - It counts the words of a reason, and can't tell a good one from a bad one. The comment lists each reason for you to judge.
 - A suppression needs a reason even where Vale ignores it, such as inside a block of example code or a string. Backticks mark an example, which needs none.
+- The check deletes a cloud session's footer only from the end of text that the repository's owner posted, and never from a comment. If GitHub refuses the edit, the footer counts as an error.
+- An edit that you save while the check deletes a footer can be overwritten. GitHub's edit history keeps your version.
 - A pull request can change the workflow that runs the check, or the version it calls. The comment names a change to those files, but a changed workflow can also stop the comment.
 
 ## Prose rules
