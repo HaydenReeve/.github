@@ -204,12 +204,16 @@ function Test-Commit([string]$Sha) {
 }
 
 # Runs gitleaks with the shared rules alone, and gives each credential it finds.
-# With this exit code, only a scan that didn't finish gives another one.
+# When a scan stops early, gitleaks can still exit with 0 and only log an error.
 function Find-Credential([string[]]$ScanArgs) {
-    $json = gitleaks @ScanArgs "--config=$(Join-Path $PSScriptRoot 'gitleaks.toml')" --ignore-gitleaks-allow `
-        "--gitleaks-ignore-path=$emptyTree" --redact --no-banner --log-level warn --exit-code 0 `
-        --report-format json --report-path -
-    if ($LASTEXITCODE -ne 0) { Fail 'gitleaks did not finish' }
+    $output = gitleaks @ScanArgs "--config=$(Join-Path $PSScriptRoot 'gitleaks.toml')" --ignore-gitleaks-allow `
+        "--gitleaks-ignore-path=$emptyTree" --redact --no-banner --log-level error --exit-code 0 `
+        --report-format json --report-path - 2>&1
+    $log, $json = @($output).Where({ $_ -is [Management.Automation.ErrorRecord] }, 'Split')
+    if ($LASTEXITCODE -ne 0 -or $log) {
+        foreach ($line in $log) { [Console]::Error.WriteLine($line) }
+        Fail 'gitleaks did not finish'
+    }
     return $json | ConvertFrom-Json
 }
 
@@ -236,10 +240,16 @@ function Test-TextCredential {
     # look like a whole key beside its own copy.
     $lines = @($texts.Text) + @($texts.Text -replace '[^\w~+=-]|-{3,}', ' ') +
     @($texts.Text -replace '(?<!\S)[^\w\s]+|[^\w\s]+(?!\S)', ' ')
+    # Gitleaks reports success without a word when it can't open the file. So the last
+    # line holds a made-up credential, and a scan that misses it didn't finish. Gitleaks
+    # reads a long text in parts, and the empty line keeps the credential in one of them.
+    $lines += '', ('gh' + 'p_R7tYq2WmZ4nBx9KcV6sLd1Hf8JgP3aUe5Xo0')
     $file = Join-Path $temp 'text'
     [IO.File]::WriteAllText($file, "`n" * $blank + ($lines -join "`n"))
-    $found = Find-Credential 'dir', $file | ForEach-Object { ($_.StartLine - $blank - 1) % $texts.Count }
-    foreach ($index in $found | Sort-Object -Unique) { Add-TextFinding 'credential' $texts[$index] }
+    $found = @(Find-Credential 'dir', $file | ForEach-Object { $_.StartLine - $blank - 1 } | Sort-Object -Unique)
+    if ($found[-1] -ne $lines.Count - 1) { Fail 'gitleaks did not finish' }
+    foreach ($index in $found | Select-Object -SkipLast 1 | ForEach-Object { $_ % $texts.Count } |
+            Sort-Object -Unique) { Add-TextFinding 'credential' $texts[$index] }
 }
 
 # Scans every commit in a range, and gives the number of commits.
