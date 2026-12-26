@@ -290,8 +290,8 @@ class HookTests(RepositoryTest):
         self.configure("--unset", "leakguard.denylist")
         self.assertIn("leakguard: denylist", self.run_git("commit", "-m", "Changed a file").stdout)
         self.configure("leakguard.denylist", str(self.temp / "denylist"))
-        # Gitleaks reports no credential and exits with 0 when Git stops early, or when it can't open a file. It logs
-        # an error only for the first one.
+        # Gitleaks exits with 0 and doesn't report a credential when Git stops early, or when it can't open a file. It
+        # logs an error only for the first one.
         for script in ("exit 1", "git cat-file blob missing; '[]'; exit 0", "'[]'; exit 0"):
             self.break_gitleaks(script)
             self.assertIn("gitleaks did not finish", self.run_git("commit", "-m", "Changed a file").stdout)
