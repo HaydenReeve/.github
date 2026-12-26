@@ -262,8 +262,10 @@ try {
     $env:GIT_DIR, $env:GIT_INDEX_FILE = git rev-parse --path-format=absolute --git-dir --git-path index
     if ($LASTEXITCODE -ne 0) { Fail 'git could not find the repository' }
     # Points Git at the empty tree for attributes. Git 2.41 and gitleaks then ignore
-    # the repository's .gitattributes, which could hide a text file from the diff.
-    $env:GIT_ATTR_SOURCE = '4b825dc642cb6eb9a060e54bf8d69288fbee4904'
+    # the repository's .gitattributes, which could hide a text file from the diff. The
+    # tree's name depends on whether the repository uses SHA-1 or SHA-256.
+    $env:GIT_ATTR_SOURCE = git hash-object -t tree /dev/null
+    if ($LASTEXITCODE -ne 0) { Fail 'git could not name the empty tree' }
 
     if ($Mode -eq 'pre-commit') {
         $scope = 'staged changes'
