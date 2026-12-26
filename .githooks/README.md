@@ -37,7 +37,9 @@ These leaks still pass:
 
 ## Setup
 
-The guard needs PowerShell 7 (`pwsh`), Git 2.41 or later, and `gitleaks` on `PATH`. While `gitleaks` or the denylist is missing, it blocks every commit and push. In a partial clone, it also blocks a commit or a push that needs a file which Git hasn't fetched.
+The guard needs PowerShell 7 (`pwsh`), Git 2.41 or later, and `gitleaks` on `PATH`. While `gitleaks` or the denylist is missing, it blocks every commit and push.
+
+In a partial clone, the guard also blocks a commit or a push that needs a file which Git hasn't fetched.
 
 Run these once in each clone.
 
