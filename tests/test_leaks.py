@@ -211,6 +211,32 @@ class HookTests(RepositoryTest):
         self.assert_refused(run, "credential key.txt:1")
         self.assertEqual(self.git("rev-parse", "HEAD"), before)
 
+    def test_no_git_setting_hides_a_leak(self):
+        """Each of these is a person's own choice, and none of them may change what the guard finds."""
+        files = {"sub/a.txt": f"{PROFILE}\n{TOKEN}\n"}
+        attributes = self.temp / "attributes"
+        attributes.write_text("* -diff\n")
+        for setting in (
+            ("color.ui", "always"),
+            ("color.diff", "always"),
+            ("diff.noprefix", "true"),
+            ("core.bigFileThreshold", "1"),
+            ("core.attributesFile", str(attributes)),
+            ("core.splitIndex", "true"),
+        ):
+            with self.subTest(setting=setting[0]):
+                self.git("reset", "-q", "--hard", "main")
+                self.configure(*setting)
+                self.stage(files)
+                run = self.run_git("commit", "-m", "Added a file")
+                self.configure("--unset", setting[0])
+                self.assert_refused(run, "profile-path sub/a.txt:1", "credential sub/a.txt:2")
+        shutil.copy(attributes, self.repository / ".git" / "info" / "attributes")
+        self.git("reset", "-q", "--hard", "main")
+        sha = self.commit("Added a file", files)
+        run = self.run_git("push", "origin", "HEAD:refs/heads/notes")
+        self.assert_refused(run, f"profile-path {sha}:sub/a.txt:1", f"credential {sha}:sub/a.txt:2")
+
     def test_refuses_a_push_with_a_leak(self):
         first = self.commit(
             f"Added files\n\nFor {TERM}",
@@ -266,6 +292,31 @@ class HookTests(RepositoryTest):
         self.commit("Added a file", {"b.txt": "two\n"})
         self.git("push", "origin", "HEAD:refs/heads/main")
         self.git("push", "origin", f":refs/heads/{HANDLE.lower()}/notes")
+        # An old leak doesn't block an edit beside it either, whatever line endings this computer uses.
+        self.configure("core.autocrlf", "true")
+        self.commit("Old leak", {"notes.txt": f"{PROFILE}\r\ntwo\r\n"})
+        self.stage({"notes.txt": f"{PROFILE}\r\nthree\r\n"})
+        # Git can read a staged file from disk once the file is older than the index.
+        os.utime(self.repository / "notes.txt", (1_000_000_000, 1_000_000_000))
+        self.git("add", "notes.txt")
+        self.git("commit", "-m", "Changed a line")
+
+    def test_reads_a_repository_at_a_long_path(self):
+        """Git for Windows reads an object at a path of over 260 characters only with this setting."""
+        self.configure("core.longpaths", "true")
+        self.start("a" * (205 - len(str(self.temp))))
+        self.stage({"b.txt": "two\n"})
+        self.git("commit", "-m", "Added a file")
+        self.git("push", str(self.temp / "remote"), "HEAD:refs/heads/notes")
+
+    def test_reads_a_sparse_checkout(self):
+        self.commit("Added folders", {"in/a.txt": "one\n", "out/b.txt": "one\n"})
+        self.git("sparse-checkout", "set", "--cone", "--sparse-index", "in")
+        self.stage({"in/a.txt": "two\n"})
+        self.git("commit", "-m", "Changed a file")
+        self.stage({"in/a.txt": f"{PROFILE}\n{TOKEN}\n"})
+        run = self.run_git("commit", "-m", "Changed a file")
+        self.assert_refused(run, "profile-path in/a.txt:1", "credential in/a.txt:2")
 
     def test_lets_a_long_list_of_clean_names_through(self):
         """Gitleaks reads a long text in parts, and this length once cut the end of the text in two."""
@@ -436,9 +487,9 @@ class PullRequestTests(RepositoryTest):
 class ScanTests(RepositoryTest):
     """Text that once hid a leak, or that once blocked with no leak in it."""
 
-    def scan(self, commits):
-        run = subprocess.run(
-            ["pwsh", "-NoProfile", "-File", str(GUARD), "ci", commits],
+    def run_guard(self, *arguments):
+        return subprocess.run(
+            ["pwsh", "-NoProfile", "-File", str(GUARD), "ci", *arguments],
             check=False,
             cwd=self.repository,
             env=self.env,
@@ -446,9 +497,16 @@ class ScanTests(RepositoryTest):
             stderr=subprocess.STDOUT,
             encoding="utf-8",
         )
+
+    def scan(self, commits):
+        run = self.run_guard(commits)
         scan = read_scan(run.stdout)
         self.assertIsNotNone(scan, run.stdout)
         return [(leak.rule, leak.commit, leak.place, leak.line) for leak in scan.leaks]
+
+    def test_a_scan_of_nothing_fails(self):
+        for arguments in ((), ("",)):
+            self.assertIn("ci needs a range of commits", self.run_guard(*arguments).stdout)
 
     def test_nothing_in_a_file_hides_a_leak(self):
         """Each line of the diff keeps its number, so no line can pass as the header of another file."""
