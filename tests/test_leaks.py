@@ -60,8 +60,7 @@ class RepositoryTest(unittest.TestCase):
 
     def setUp(self):
         self.temp = Path(self.enterContext(tempfile.TemporaryDirectory(ignore_cleanup_errors=True)))
-        self.repository, self.config = self.temp / "repository", self.temp / "gitconfig"
-        self.repository.mkdir()
+        self.config = self.temp / "gitconfig"
         self.env = {name: value for name, value in os.environ.items() if not name.startswith(("GIT_", "GITLEAKS_"))}
         self.env |= {
             "USERNAME": USER,
@@ -73,7 +72,12 @@ class RepositoryTest(unittest.TestCase):
         self.configure("user.name", NAME)
         self.configure("user.email", ADDRESS)
         self.configure("core.autocrlf", "false")
-        self.git("init", "-q", "-b", "main")
+        self.start("repository")
+
+    def start(self, name, object_format="sha1"):
+        self.repository = self.temp / name
+        self.repository.mkdir()
+        self.git("init", "-q", "-b", "main", f"--object-format={object_format}")
         self.commit("Base", {"a.txt": "one\n", "old.txt": "a file to rename\n"})
         self.git("switch", "-qc", "feature")
 
@@ -448,6 +452,18 @@ class ScanTests(RepositoryTest):
                 ("profile-path", sha, "b.txt", 1),
                 ("profile-path", sha, "c\N{LINE SEPARATOR}.txt", 1),
             ],
+        )
+
+    def test_reads_a_repository_that_uses_sha256(self):
+        """Git's empty tree has another name there, and the wrong name stops every scan."""
+        self.start("sha256", "sha256")
+        self.commit("Added a page", {"page.md": "one\n"})
+        self.assertEqual(self.scan("main..feature"), [])
+        sha = self.commit(
+            "Added files", {".gitattributes": "* -diff\n", "a.txt": f"{PROFILE}\n", "key.txt": f"{TOKEN}\n"}
+        )
+        self.assertCountEqual(
+            self.scan("main..feature"), [("profile-path", sha, "a.txt", 1), ("credential", sha, "key.txt", 1)]
         )
 
     def test_text_that_looks_like_a_program_hides_no_credential(self):
