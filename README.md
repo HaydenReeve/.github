@@ -249,10 +249,11 @@ python src/rulesets.py
 
 It needs Python 3.11 or later, and the [GitHub CLI](https://cli.github.com) with an admin's login. It only reads, and it exits with an error when a repository differs. It finds the repositories on GitHub and skips forks.
 
-- `rulesets/rules.json` holds the rulesets, the merge settings, and the security settings. The main branch requires the `Leak guard` check everywhere. In a branch name, `{owner}` stands for the owner's handle in lowercase. A version tag is `v1.2.3`, or `1.2.3` where a host matches the tag with the version itself, as Obsidian does for its plugins.
+- `rulesets/rules.json` holds the rulesets, the merge settings, and the security settings. The main branch requires the `Leak guard` check everywhere. In a branch name, `{owner}` stands for the owner's handle in lowercase.
 - `rulesets/repositories.json` lists each public repository with the other checks it requires. A repository can also ask for these:
   - `"release_branches": true` protects `release/*` branches with the rules of the main branch.
   - `"tested_tags": ["Unit tests"]` adds the Tested Tags ruleset. It tells GitHub to refuse a version tag until the checks in this list pass on its commit. List only checks that run on pushes to `main`, or GitHub refuses every version tag there. `Prose quality` and `Leak guard` run only on pull requests. `.github` uses it, because the other repositories take its version tags straight away.
+  - `"bare_version_tags": true` makes that repository's version tags `1.2.3` in place of `v1.2.3`. Use it only where a host needs the tag to equal the version, as Obsidian's plugin directory does. The repository's older tags with a `v` then have no protection.
 
 ### Apply the rules
 
@@ -276,8 +277,7 @@ The rules can't stop everything, and the command reports only what it reads.
 - A pull request runs its own copy of the workflows. It can edit the job behind a required check so that the job always passes, and only the diff shows it.
 - The command doesn't read workflows. A new test job can't block a pull request until you list its check in `repositories.json` and apply the rules.
 - An admin can still change a ruleset or turn it off. The report shows that only when somebody runs it.
-- GitHub accepts a tag such as `v1.2.3.4` or `2026.12.31`, because its patterns can't match a version exactly. Nobody can move or delete that tag afterwards.
-- Every repository accepts a tag without a `v`, though only an Obsidian plugin needs one. In this repository, such a tag doesn't publish a release, but Dependabot may still offer it to the other repositories.
+- GitHub accepts a tag such as `v1.2.3.4`, because its patterns can't match a version exactly.
 - Without Tested Tags, a version tag can go on a commit whose tests fail.
 - Tested Tags reads the results on the commit, and doesn't check that the commit is on `main`.
 - The command reports a ruleset that `rules.json` doesn't have, and never deletes it.

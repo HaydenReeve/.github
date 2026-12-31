@@ -16,7 +16,7 @@ import rulesets
 
 OWNER, ACTIONS = "HaydenReeve", 15368
 ADMINS = {"actor_id": 5, "actor_type": "RepositoryRole"}
-VERSIONS = ["refs/tags/v[0-9]*.[0-9]*.[0-9]*", "refs/tags/[0-9]*.[0-9]*.[0-9]*"]
+VERSIONS = "refs/tags/v[0-9]*.[0-9]*.[0-9]*"
 
 
 def ruleset(name, target, include, exclude, rules):
@@ -79,9 +79,9 @@ def good_repository(*checks):
                 [f"refs/heads/{OWNER.lower()}/**/*", "refs/heads/release/*", "refs/heads/dependabot/**/*"],
                 [{"type": "creation"}],
             ),
-            ruleset("Conventional Tag Names", "tag", ["~ALL"], VERSIONS, [{"type": "creation"}]),
+            ruleset("Conventional Tag Names", "tag", ["~ALL"], [VERSIONS], [{"type": "creation"}]),
             main_ruleset(*(checks or ["Unit tests", "Leak guard"])),
-            ruleset("Version Tags", "tag", VERSIONS, [], [{"type": "deletion"}, {"type": "update"}]),
+            ruleset("Version Tags", "tag", [VERSIONS], [], [{"type": "deletion"}, {"type": "update"}]),
         ],
         "settings": {
             "": {
@@ -328,13 +328,25 @@ class RulesetTests(unittest.TestCase):
         self.assertIn("Tested Tags: the whole ruleset is missing", self.run_script()[1])
         self.assertEqual(self.run_script("--apply")[0], 0)
         tested = self.ruleset("Tested Tags")
-        names = tested["conditions"]["ref_name"]
-        self.assertEqual((tested["target"], names["exclude"]), ("tag", []))
-        self.assertCountEqual(names["include"], VERSIONS)
+        self.assertEqual((tested["target"], tested["conditions"]["ref_name"]["include"]), ("tag", [VERSIONS]))
         self.assertEqual((tested["enforcement"], tested["bypass_actors"]), ("active", []))
         self.assertCountEqual(self.required("Main"), ["Leak guard", "Unit tests", "Prose quality"])
         self.assertEqual(self.required("Tested Tags"), ["Unit tests"])
         self.assertIs(tested["rules"][-1]["parameters"]["do_not_enforce_on_create"], False)
+
+    def test_version_tags_lose_the_v_only_while_a_repository_asks(self):
+        def names():
+            tags = "Conventional Tag Names", "Version Tags", "Tested Tags"
+            allowed, protected, tested = (self.ruleset(name)["conditions"]["ref_name"] for name in tags)
+            return allowed["exclude"], protected["include"], tested["include"]
+
+        self.listed["example"] |= {"tested_tags": ["Unit tests"], "bare_version_tags": True}
+        self.assertEqual(self.run_script("--apply")[0], 0)
+        self.assertEqual(names(), (["refs/tags/[0-9]*.[0-9]*.[0-9]*"],) * 3)
+
+        del self.listed["example"]["bare_version_tags"]
+        self.assertEqual(self.run_script("--apply")[0], 0)
+        self.assertEqual(names(), ([VERSIONS],) * 3)
 
     def test_a_refused_change_is_named_and_the_rest_still_happens(self):
         self.ruleset("Main")["bypass_actors"] = [{**ADMINS, "bypass_mode": "always"}]

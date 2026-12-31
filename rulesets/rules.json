@@ -72,7 +72,7 @@
       "name": "Conventional Tag Names",
       "target": "tag",
       "enforcement": "active",
-      "conditions": { "ref_name": { "include": ["~ALL"], "exclude": ["refs/tags/v[0-9]*.[0-9]*.[0-9]*", "refs/tags/[0-9]*.[0-9]*.[0-9]*"] } },
+      "conditions": { "ref_name": { "include": ["~ALL"], "exclude": ["refs/tags/v[0-9]*.[0-9]*.[0-9]*"] } },
       "bypass_actors": [],
       "rules": [{ "type": "creation" }]
     },
@@ -80,7 +80,7 @@
       "name": "Version Tags",
       "target": "tag",
       "enforcement": "active",
-      "conditions": { "ref_name": { "include": ["refs/tags/v[0-9]*.[0-9]*.[0-9]*", "refs/tags/[0-9]*.[0-9]*.[0-9]*"], "exclude": [] } },
+      "conditions": { "ref_name": { "include": ["refs/tags/v[0-9]*.[0-9]*.[0-9]*"], "exclude": [] } },
       "bypass_actors": [],
       "rules": [{ "type": "deletion" }, { "type": "update" }]
     }
@@ -89,7 +89,7 @@
     "name": "Tested Tags",
     "target": "tag",
     "enforcement": "active",
-    "conditions": { "ref_name": { "include": ["refs/tags/v[0-9]*.[0-9]*.[0-9]*", "refs/tags/[0-9]*.[0-9]*.[0-9]*"], "exclude": [] } },
+    "conditions": { "ref_name": { "include": ["refs/tags/v[0-9]*.[0-9]*.[0-9]*"], "exclude": [] } },
     "bypass_actors": [],
     "rules": [
       {

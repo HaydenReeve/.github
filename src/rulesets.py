@@ -75,6 +75,8 @@ def wanted_rulesets(repository: str) -> list[dict]:
         tested = deepcopy(RULES["tested_tags"])
         required_checks(tested).extend(checks(asked["tested_tags"]))
         others.append(tested)
+    if asked.get("bare_version_tags"):
+        others = json.loads(json.dumps(others).replace("refs/tags/v", "refs/tags/"))
     return [main, *others]
 
 
