@@ -2,7 +2,7 @@
 
 These hooks block commits and pushes that contain personal or machine-specific data.
 
-`pre-commit` scans the staged diff and the names of new files. `pre-push` scans every pushed commit, its message, and the name of the pushed branch, catching commits made with `git commit --no-verify`.
+`pre-commit` scans the staged diff and the names of new files. `pre-push` scans every pushed commit, its message, and the name of the pushed branch, catching commits made with `git commit --no-verify`. It also blocks a tag that points straight at a file or a folder.
 
 Each finding prints only its rule and location:
 

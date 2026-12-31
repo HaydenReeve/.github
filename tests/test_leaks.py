@@ -263,6 +263,14 @@ class HookTests(RepositoryTest):
         self.assert_nothing_private("\n".join(line for line in run.stdout.splitlines() if line.startswith("leakguard")))
         self.assertEqual(self.git("ls-remote", "origin"), "")
 
+    def test_a_tag_must_point_at_a_commit(self):
+        self.stage({"key.txt": f"{TOKEN}\n"})
+        run = self.run_git("push", "origin", f"{self.git('rev-parse', ':key.txt')}:refs/tags/key")
+        self.assertNotEqual(run.returncode, 0, run.stdout)
+        self.assertEqual(self.git("ls-remote", "origin"), "")
+        self.git("tag", "-m", "First version", "v1.0.0", "main")
+        self.git("push", "origin", "v1.0.0")
+
     def test_lets_clean_work_through(self):
         """The public handle holds two words of the user's name, and the shared file allows one false match. The names
         look like an address or a profile path.

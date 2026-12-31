@@ -343,7 +343,8 @@ try {
             if ($parts.Count -lt 4) { continue }
             $localSha, $remoteRef = $parts[1..2]
             if ($localSha -match '^0+$') { continue }   # branch deletion
-            $tips += $localSha
+            # Stops the push of a tag that points at a file or a folder.
+            $tips += "$localSha^{commit}"
             Add-Source @{ Place = "$($localSha.Substring(0, 7)):branch name"; Line = $tips.Count; Text = $remoteRef }
         }
         $commitCount = 0
