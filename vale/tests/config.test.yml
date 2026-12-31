@@ -154,3 +154,8 @@
     const node = <p className="behavior">behavior</p>;
   want: |
     1:8:House.Spelling:Use Australian spelling: 'behaviour' instead of 'behavior'.
+- name: leaves a negative promise in a comment alone
+  format: py
+  input: |
+    # Your files are never sent.
+  want: ''

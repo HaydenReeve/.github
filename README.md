@@ -286,11 +286,11 @@ The rules can't stop everything, and the command reports only what it reads.
 
 `actions/prose-quality` fails a pull request that adds text which breaks the [prose rules](#prose-rules). Text that was already there blocks only when you edit the flagged part, move it to another file, or remove a marker that hid it.
 
-It reads every Markdown file, the comments in code, and the pull request's title and description. The rules come from `vale/House` at the version your repository calls. Both the base branch and the pull request are read with the same rules, so an update to the rules never blocks a pull request.
+It reads every Markdown file, every `eng.json` file, the comments in code, and the pull request's title and description. The rules come from `vale/House` at the version your repository calls. Both the base branch and the pull request are read with the same rules, so an update to the rules never blocks a pull request.
 
 | Result | Outcome |
 | --- | --- |
-| A new error or warning in a Markdown file or a code comment | Fails, even when the pull request fixes another one |
+| A new error or warning in a Markdown file, an `eng.json` file, or a code comment | Fails, even when the pull request fixes another one |
 | An error or a warning in the title or the description | Fails, and the check runs again when you edit them |
 | The footer that a Claude cloud session adds to the owner's description | Deleted from the description before the check reads it |
 | A finding that is also on the base branch, even when its line moved or its file has a new name | Passes |
@@ -298,7 +298,7 @@ It reads every Markdown file, the comments in code, and the pull request's title
 | A new suppression without a reason | Fails |
 | A new suppression with a reason | Passes, and the comment lists it |
 | A new error or warning in text that a suppression covers, even an old suppression | Passes, and the comment lists it |
-| New front matter that Vale fails to read, such as invalid YAML | Fails, and the comment names the file |
+| A new or changed file that Vale fails to read, such as one with invalid YAML front matter, or an `eng.json` with a byte order mark | Fails, and the comment names the file |
 | A change to `.vale.ini` or to the files that run this check | Passes, and the comment names each file |
 | The title and the description of a pull request from Dependabot | Not read |
 | A download that fails, or a missing rule package | Fails, and the comment asks you to run the job again |
@@ -322,6 +322,8 @@ The behavior of the color picker is new.
 ```
 
 `<!-- vale House.Spelling = NO -->` switches off one rule, and `<!-- vale House.Spelling = YES -->` switches it on again. In code, write the same comments inside a code comment. They do nothing in a title or a description.
+
+For an `eng.json` file, switch the rule off in `.vale.ini`, as [Change a rule](#change-a-rule) shows. A comment there would ship in the text.
 
 ### Use it
 
@@ -363,9 +365,11 @@ Some text that breaks a rule can still pass, and some old text can block.
 
 - The check pairs findings by file, rule, and flagged text, and it ignores line numbers. A pull request can fix one finding and add another with the same rule and text in the same file, and the check then passes it. A rule about long sentences flags only the first word, so a swap of two long sentences that both start with "The" passes.
 - When a pull request edits the flagged text of an old finding, the finding counts as new. So does a finding that moves to another file, unless Git reads the move as a rename of the whole file.
-- It reads comments only in the file types that [Prose rules](#prose-rules) lists. It doesn't read text in JSON or YAML files, comments in PowerShell files, commit messages, or replies to an issue or a pull request.
+- It reads comments only in the file types that [Prose rules](#prose-rules) lists. The only JSON it reads is a file named `eng.json`. It doesn't read text in YAML files, comments in PowerShell files, commit messages, or replies to an issue or a pull request.
+- `House.NegativePolarity` looks for a few forms of send, collect, upload, share, and transmit, and can't tell what their subject is. It flags `the thread does not share memory`, and a condition such as `if the data is not sent, retry`. It passes `nothing is sent`, `your data was never sent`, and `your saves are never edited`. It doesn't read code comments.
+- A `vale` marker in any string of an `eng.json` file can silence the whole file. A marker that writes its `<!--`, or the space after it, as an escape such as `\u003c` hides findings, and the comment says nothing.
 - Text that a pull request adds to a file that `.vale.ini` already exempts passes, and the comment doesn't list it.
-- When a pull request mends front matter that Vale couldn't read, an old fault inside it counts as new.
+- When a pull request mends front matter or an `eng.json` that Vale couldn't read, an old fault inside it counts as new.
 - It counts the words of a reason, and can't tell a good one from a bad one. The comment lists each reason for you to judge.
 - A suppression needs a reason even where Vale ignores it, such as inside a block of example code or a string. Backticks mark an example, which needs none.
 - The check deletes a cloud session's footer only from the end of text that the repository's owner posted, and never from a comment. If GitHub refuses the edit, the footer counts as an error.
@@ -374,9 +378,13 @@ Some text that breaks a rule can still pass, and some old text can block.
 
 ## Prose rules
 
-`vale/House` is a [Vale](https://vale.sh) package that checks Markdown and code comments.
+`vale/House` is a [Vale](https://vale.sh) package that checks Markdown, code comments, and English interface text.
 
-It reads comments in `.cpp`, `.cs`, `.css`, `.h`, `.js`, `.lua`, `.mjs`, `.py`, `.ts`, and `.tsx` files. Its own `House` style checks Australian spelling, banned words, vague verbs, clauses such as "nobody asked for", slashes, em dashes, and footers that say Claude wrote the text. The package also switches on rules from 12 public packages, and runs [Plainsong](https://github.com/HaydenReeve/vale-plainsong) on Markdown.
+It reads comments in `.cpp`, `.cs`, `.css`, `.h`, `.js`, `.lua`, `.mjs`, `.py`, `.ts`, and `.tsx` files. Its own `House` style checks Australian spelling, banned words, vague verbs, clauses such as "nobody asked for", slashes, em dashes, and footers that say Claude wrote the text.
+
+In Markdown and `eng.json`, the `House` style also flags some promises about data that are worded as what doesn't happen, such as `your files are never sent`. A file named `eng.json` stores the English text of a mod. The package checks each string in that file with the `House` style alone. Other JSON files stay unread.
+
+The package also switches on rules from 12 public packages, and runs [Plainsong](https://github.com/HaydenReeve/vale-plainsong) on Markdown.
 
 | Level | What to do |
 | --- | --- |
@@ -412,6 +420,13 @@ Microsoft.Adverbs = NO
 
 [quotes/**]
 BasedOnStyles =
+```
+
+In an `eng.json` file, switch off a rule under `[**/eng.json]`:
+
+```ini
+[**/eng.json]
+House.NegativePolarity = NO
 ```
 
 Put an identifier in backticks to exempt it, such as `` `color` ``. That works in Markdown and in code comments. It doesn't work inside a tag such as `<summary>`. In a C# comment, use `<c>color</c>`.

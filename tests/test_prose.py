@@ -98,6 +98,29 @@ class ProseTests(unittest.TestCase):
         )
         self.assertEqual(comment, expected("prose_fails"))
 
+    def test_the_english_text_of_a_user_interface_is_read(self):
+        bad = "Your name, your Steam ID, and your files are never sent."
+        good = "Your name, your Steam ID, and your files stay on your PC."
+        # One file nests the sentence. A key in the other would break a rule if Vale read keys.
+        flat = json.dumps({"color": good, "Report": bad}, indent=2)
+        nested = json.dumps({"Reports": {"Lines": [bad]}}, indent=2)
+        code, new, _ = self.check({}, {"eng.json": flat, "a/b/eng.json": nested, "deu.json": flat})
+        self.assertEqual(
+            (code, sorted(new)), (1, ["a/b/eng.json:4 House.NegativePolarity", "eng.json:3 House.NegativePolarity"])
+        )
+        # A repository silences a rule for JSON in its `.vale.ini`.
+        off = "[**/eng.json]\nHouse.NegativePolarity = NO\n"
+        self.assertEqual(self.check({}, {"eng.json": flat, ".vale.ini": off})[:2], (0, []), self.log)
+
+    def test_english_text_that_vale_cannot_read_blocks_only_when_new(self):
+        mark, comma = '\ufeff{"A": "x"}\n', '{"A": "x",}\n'
+        old = {"a/eng.json": mark, "b/eng.json": comma}
+        self.assertEqual(self.check(old, {**old, "page.md": "# Page\n"})[:2], (0, []), self.log)
+        # The repair passes too.
+        self.assertEqual(self.check(old, {"a/eng.json": "{}\n", "b/eng.json": "{}\n"})[:2], (0, []), self.log)
+        code, new, _ = self.check({}, old)
+        self.assertEqual((code, sorted(new)), (1, ["a/eng.json:0 E201", "b/eng.json:0 E201"]), self.log)
+
     def test_old_text_never_blocks(self):
         old = f"# Page\n\n{COLOUR}\n\n{LEVERAGE}\n"
         code, new, comment = self.check(

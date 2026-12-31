@@ -104,8 +104,8 @@ def lint_text(out: Path) -> None:
 def run_vale(out: Path, folder: str, config: str, result: str) -> None:
     """Leaves Vale's findings in `result`, or no file at all when Vale fails.
 
-    Vale fails when the front matter of any file isn't valid, even in a file that the pull request doesn't touch. That
-    becomes a finding, which the gate pairs like any other, and Vale reads the rest of the file.
+    Vale fails when the front matter of any file, or any `eng.json`, isn't valid, even in a file that the pull request
+    doesn't touch. That becomes a finding, which the gate pairs like any other, and Vale reads the rest.
     """
 
     def run() -> tuple[subprocess.CompletedProcess[str], list[dict]]:
@@ -119,30 +119,48 @@ def run_vale(out: Path, folder: str, config: str, result: str) -> None:
         errors = re.findall(r"^{$.*?^}$", done.stderr, re.DOTALL | re.MULTILINE) if done.returncode else []
         return done, [json.loads(error) for error in errors]
 
+    unreadable = {}
     done, errors = run()
-    unreadable = [error for error in errors if error["Code"] == "E201"]
-    if unreadable:
-        for error in unreadable:
-            path = out / folder / error["Path"]
+    # Vale can name one broken file at a time, so this reads again until every broken file is out of the way.
+    while True:
+        found = {}
+        for error in errors:
+            if error["Code"] != "E201":
+                continue
+            # For JSON, Vale gives the config as the path, and starts the text with the file's name.
+            name, _, reason = error["Text"].partition(": ")
+            if name.endswith("eng.json"):
+                error = {**error, "Path": name, "Text": reason}
+            if error["Path"] not in unreadable:
+                found[error["Path"]] = error
+        if not found:
+            break
+        for name, error in found.items():
+            path = out / folder / name
             content = path.read_bytes()
-            block = FRONT_MATTER.match(content)
-            # Vale reads nothing in the block, so any change to it has to count as new.
-            error["Match"] = block[0].decode("utf-8", "replace") if block else ""
-            path.write_bytes(FRONT_MATTER.sub(lambda match: b"\n" * match[0].count(b"\n"), content))
+            if path.name.endswith("eng.json"):
+                # Vale reads nothing in the file, so its whole text is the match.
+                error["Match"], rest = content.decode("utf-8", "replace"), b"{}"
+            else:
+                block = FRONT_MATTER.match(content)
+                error["Match"] = block[0].decode("utf-8", "replace") if block else ""
+                rest = FRONT_MATTER.sub(lambda match: b"\n" * match[0].count(b"\n"), content)
+            path.write_bytes(rest)
+        unreadable |= found
         done, errors = run()
     if done.returncode:
         reason = "; ".join(f"{error['Path']}: {error['Text']}".removeprefix(": ") for error in errors) or done.stderr
         (out / "error").write_text(reason, encoding="utf-8")
         raise SystemExit(f"::error::Vale failed on {folder}. {reason}")
     findings = json.loads(done.stdout)
-    for error in unreadable:
-        findings.setdefault(error["Path"], []).append(
+    for name, error in unreadable.items():
+        findings.setdefault(name, []).append(
             {
                 "Line": error["Line"],
                 "Check": error["Code"],
                 "Severity": "error",
                 "Match": error["Match"],
-                "Message": f"Vale can't read this front matter: {error['Text']}. Fix it, or exempt the file in .vale.ini.",
+                "Message": f"Vale can't read this: {error['Text']}. Fix it, or exempt the file in .vale.ini.",
             }
         )
     (out / result).write_text(json.dumps(findings), encoding="utf-8")
@@ -245,7 +263,8 @@ def results(verdict: Verdict, context: Context) -> list[str]:
 def markdown(verdict: Verdict | None, context: Context, error: str = "") -> str:
     enforces = [
         (
-            "- A new error or warning in a Markdown file, a code comment, the title, or the description fails the check. "
+            "- A new error or warning in a Markdown file, an `eng.json` file, a code comment, the title, or the "
+            "description fails the check. "
             "So does a new suppression without a reason. Suggestions never block."
         ),
         (
@@ -326,7 +345,12 @@ def report(out: Path) -> int:
         print(f"::error::The check did not finish: {type(error).__name__}: {error}")
         verdict = None
     publish(
-        out, markdown(verdict, run_context("the Markdown, code comments, title, and description"), read(out / "error"))
+        out,
+        markdown(
+            verdict,
+            run_context("the Markdown, `eng.json` files, code comments, title, and description"),
+            read(out / "error"),
+        ),
     )
     if verdict:
         log(verdict)

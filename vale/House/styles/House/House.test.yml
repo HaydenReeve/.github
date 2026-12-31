@@ -99,3 +99,68 @@
     > Another quote.
     > — A reader
   want: ''
+- name: flags a promise about what never happens
+  rule: NegativePolarity.yml
+  input: Your name, your Steam ID, and your files are never sent.
+  want: |
+    1:42:House.NegativePolarity:'are never sent' says what doesn't happen. Say what does happen, such as 'your files stay on your PC'. Keep a limit or a warning.
+- name: flags an upload that never happens
+  rule: NegativePolarity.yml
+  input: The mod never uploads a save.
+  contains: never uploads
+- name: flags data that the mod doesn't collect
+  rule: NegativePolarity.yml
+  input: It doesn't collect names.
+  contains: doesn't collect
+- name: flags what "we" never share
+  rule: NegativePolarity.yml
+  input: We never share files.
+  contains: We never share
+- name: flags data that never leaves the PC
+  rule: NegativePolarity.yml
+  input: Your save never leaves your PC.
+  contains: never leaves your PC
+- name: flags data that is not sent
+  rule: NegativePolarity.yml
+  input: Your save is not uploaded.
+  contains: is not uploaded
+- name: flags data that isn't sent
+  rule: NegativePolarity.yml
+  input: The data isn't sent.
+  contains: isn't sent
+- name: flags what "we" don't collect
+  rule: NegativePolarity.yml
+  input: We don't collect your data.
+  contains: don't collect
+- name: flags what will never be sent
+  rule: NegativePolarity.yml
+  input: Your files will never be sent.
+  contains: will never be sent
+- name: flags a curly apostrophe
+  rule: NegativePolarity.yml
+  input: Your files aren’t shared.
+  contains: aren’t shared
+- name: passes a statement of what does happen
+  rule: NegativePolarity.yml
+  input: Your name, your Steam ID, and your files stay on your PC.
+  want: ''
+- name: passes an instruction
+  rule: NegativePolarity.yml
+  input: Never send a message, and never share a file. Do not upload the log.
+  want: ''
+- name: passes negatives the patterns leave alone
+  rule: NegativePolarity.yml
+  input: If the file is not found, stop. The answer can't be changed. The hooks don't read a binary file.
+  want: ''
+- name: passes a relative clause
+  rule: NegativePolarity.yml
+  input: It reports a file that is never shared.
+  want: ''
+- name: flags data that is never sent, with an adverb
+  rule: NegativePolarity.yml
+  input: Your logs are never automatically uploaded.
+  contains: are never automatically uploaded
+- name: passes a limit that isn't about data leaving
+  rule: NegativePolarity.yml
+  input: Your saves are never edited.
+  want: ''
