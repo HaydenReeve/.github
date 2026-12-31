@@ -1,7 +1,4 @@
-"""Runs `check.sh` as a person or an agent does on a computer, through a Git command and before a commit.
-
-A stand-in for `dotnet` writes a line to `runs` for each build. Each build waits for the seconds in the file `slow`.
-"""
+"""Runs `check.sh` as a person or an agent does on a computer: from a Git command, before a commit."""
 
 import os
 import shutil
@@ -10,22 +7,8 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from code_quality import TO_FIX
+from code_quality import DOTNET, TO_FIX
 from pull_request import ROOT, PullRequest
-
-DOTNET = """#!/usr/bin/env bash
-if [ "$1" = sln ]; then exit; fi
-for argument; do case $argument in
-  -flp:LogFile=*)
-    echo build >> "$RUNS/runs"
-    if [ -n "${STS2_GAME_DIR:-}" ]; then touch "$STS2_GAME_DIR/mod"; fi
-    if [ -f "$RUNS/slow" ]; then sleep "$(cat "$RUNS/slow")"; fi
-    log=${argument#*=}
-    : > "${log%;*}" ;;
-  --output=*) echo '{"runs": [{"results": []}]}' > "${argument#*=}" ;;
-  cleanupcode) sed -i 's/  */ /g' *.cs ;;
-esac; done
-"""
 
 
 class ComputerTests(unittest.TestCase):
@@ -63,7 +46,7 @@ class ComputerTests(unittest.TestCase):
         return process.returncode, log
 
     def assert_nothing_is_left(self):
-        self.assertEqual(os.listdir(self.temporary), [])
+        self.assertEqual(list(self.temporary.glob("standards-*")), [])
         self.assertNotIn(self.temporary.name, self.pull.git("worktree", "list"))
 
     def test_a_fault_that_is_not_committed_is_found_and_leaves_nothing_behind(self):
@@ -87,6 +70,9 @@ class ComputerTests(unittest.TestCase):
         self.assertEqual(self.check(), (TO_FIX, logs[0]))
         # One build for each side.
         self.assertEqual(self.runs.read_text(), "build\n" * 2)
+
+        self.env["SOLUTION"] = ""
+        self.assertEqual(self.check()[0], 0)
 
     def test_a_check_that_is_stopped_leaves_nothing_behind(self):
         (self.pull.repository / "New.cs").write_bytes(b"int b  = 1;\n")

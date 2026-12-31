@@ -10,7 +10,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from code_quality import BASE, BROKEN, CHECK, CLEAN, FAULTY, REPORT, TO_FIX, pull_request
+from code_quality import BASE, BROKEN, CHECK, CLEAN, DOTNET, FAULTY, REPORT, TO_FIX, pull_request
 from pull_request import ROOT, expected
 
 EMPTY = '{"runs": [{"results": []}]}'
@@ -445,22 +445,8 @@ class GateTests(ReportTests):
 
 
 class PullRequestTests(unittest.TestCase):
-    """Runs the action's steps on a pull request. The stand-in for `dotnet` cleans up double spaces, its build fails on
-    a file named `Broken.cs`, and its solution file lists the projects.
-    """
+    """Runs the action's steps on a pull request, with a stand-in for `dotnet`."""
 
-    DOTNET = """#!/usr/bin/env bash
-if [ "$1" = --version ]; then [ ! -f global.json ]; exit; fi
-if [ "$1" = sln ]; then cat "$2"; exit; fi
-for argument; do case $argument in
-  -flp:LogFile=*)
-    log=${argument#*=}
-    if [ -f Broken.cs ]; then echo 'Broken.cs(1,1,1,2): error CS1: Broken. [A.csproj]' > "${log%;*}"; exit 1; fi
-    : > "${log%;*}" ;;
-  --output=*) echo '{"runs": [{"results": []}]}' > "${argument#*=}" ;;
-  cleanupcode) if ls *.cs > /dev/null 2>&1; then sed -i 's/  */ /g' *.cs; fi ;;
-esac; done
-"""
     TIDY = "".join(f"int item{number} = {number};\n" for number in range(9))
     UNTIDY = TIDY.replace("item4 =", "item4  =")
     NEW_MESS = UNTIDY.replace("item7 =", "item7  =")
@@ -469,7 +455,7 @@ esac; done
         """Opens a pull request that turns one set of files into another."""
         folder = Path(self.enterContext(tempfile.TemporaryDirectory()))
         (folder / "bin").mkdir()
-        (folder / "bin" / "dotnet").write_text(self.DOTNET, newline="\n")
+        (folder / "bin" / "dotnet").write_text(DOTNET, newline="\n")
         (folder / "bin" / "dotnet").chmod(0o755)
         pull = pull_request(folder, "A.sln", folder / "bin")
         pull.merge(

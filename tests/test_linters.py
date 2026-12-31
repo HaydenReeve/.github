@@ -1,5 +1,6 @@
 """Runs the code quality action on made-up pull requests, with Ruff, Biome, and PSScriptAnalyzer."""
 
+import re
 import tempfile
 import unittest
 from pathlib import Path
@@ -68,7 +69,11 @@ class LinterTests(unittest.TestCase):
     def test_new_faults_block_in_each_language(self):
         pull = self.open({**OLD, **TIDY}, {**OLD, **UNTIDY, **FAULTS, **SETTINGS})
         code, log = pull.run(CHECK)
-        self.assertEqual(pull.comment, expected("scripts_fail"), log)
+        # Dependabot updates these versions.
+        comments = (
+            re.sub(r"(ruff|biome)@[\d.]+", r"\1@1.0.0", text) for text in (pull.comment, expected("scripts_fail"))
+        )
+        self.assertEqual(*comments, log)
         self.assertEqual(code, TO_FIX)
 
     def test_old_faults_and_explained_suppressions_pass(self):

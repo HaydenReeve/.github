@@ -12,7 +12,7 @@ These linters check the scripts, and each one also has a formatter:
 | --- | --- | --- |
 | [Ruff](https://docs.astral.sh/ruff/) | `.py` and `.pyi` | The default rules, with a line length of 120. Every finding is an error. The check leaves out `EXE001` and `EXE002`, because Git on Windows doesn't record that a file can run. |
 | [Biome](https://biomejs.dev) | `.js`, `.mjs`, `.cjs`, `.ts`, `.mts`, `.cts`, `.jsx`, and `.tsx` | The recommended rules. The formatter uses 2 spaces, single quotes, and a line width of 120. |
-| [PSScriptAnalyzer](https://github.com/PowerShell/PSScriptAnalyzer) 1.25.0 | `.ps1`, `.psm1`, and `.psd1` | The default rules without `PSAvoidUsingWriteHost`, because a script can print for a person, and without `PSUseBOMForUnicodeEncodedFile`, because PowerShell 7 reads UTF-8 without a mark. |
+| [PSScriptAnalyzer](https://github.com/PowerShell/PSScriptAnalyzer) | `.ps1`, `.psm1`, and `.psd1` | The default rules without `PSAvoidUsingWriteHost`, because a script can print for a person, and without `PSUseBOMForUnicodeEncodedFile`, because PowerShell 7 reads UTF-8 without a mark. |
 
 A linter runs only when a pull request changes one of its files, a workflow, or a file in `.github/actions/`. It then reads every file of its language. A script is untidy when its formatter would change it.
 
@@ -50,26 +50,26 @@ These C# rules block a new finding in every project that doesn't already silence
 | A base branch with no solution file | Every C# finding is new |
 | A pull request that changes no .NET file, script, workflow, or file in `.github/actions/` | Passes, with no comment |
 
-Each run posts one comment, and later runs update it. A pull request from a fork has its report in the job summary, because GitHub gives it a read-only token. A check that can't start fails without a comment, and the job log says why.
+Each run posts one comment, and later runs update it. A pull request from a fork has its report in the job summary, because GitHub gives it a read-only token. A check that can't start fails and removes any older comment, and the job log says why.
 
 ### Check your work before you push
 
-GitHub runs `src/check.sh`, and the same command finds the same faults on your computer. Clone this repository beside your own, then run the command in your own repository:
+GitHub runs `src/check.sh`, and you can run it too. Clone this repository beside your own, then run the command at the root of your own repository:
 
 ```sh
 bash ../.github/src/check.sh
 ```
 
-It reads your branch as the one commit that a squash merge would make, along with the files that you haven't committed. It compares that commit with the one where your branch left `origin/HEAD`, and prints only what is new.
+It reads your branch as the one commit that a squash merge would make, along with the files that you haven't committed. It compares that commit with the one where your branch left `origin/HEAD`, and leaves out old findings.
 
 | Exit code | Meaning |
 | --- | --- |
 | 0 | Nothing new needs a fix |
-| 3 | Something new does, such as a fault or a suppression without a reason |
-| Any other | The check itself broke, such as after a failed download. The output has the log of each tool. |
+| 3 | Something new does, such as a fault, a suppression without a reason, or a solution that doesn't exist |
+| Any other | The check itself broke, such as after a failed download |
 
-- It needs Git, [uv](https://docs.astral.sh/uv/), and a clone with a main branch on GitHub. It also needs [Node.js](https://nodejs.org) for JavaScript, PowerShell 7 for PowerShell, and the .NET 10 SDK for a solution. On Windows, run it in Git Bash.
-- It checks the first solution file at the root of the repository. To choose another one, set `SOLUTION` to its name. An empty value leaves out the .NET tools.
+- It needs Git, [uv](https://docs.astral.sh/uv/), and `origin/HEAD`, which `git clone` sets. It also needs [Node.js](https://nodejs.org) for JavaScript, PowerShell 7 for PowerShell, and the .NET 10 SDK for a solution. On Windows, run it in Git Bash.
+- It checks the first solution file at the root of the repository. To choose another one, set `SOLUTION` to its name. To leave out the .NET tools, set it to an empty value.
 - It works in a temporary folder, and removes it at the end. Your own files stay as they are.
 - Checks of one working copy take turns, and the same work gives the last result again.
 - It never installs a Slay the Spire 2 mod into the game, because it clears `STS2_GAME_DIR`.
@@ -90,8 +90,6 @@ Copy these files from [`sts2-ludicrous-speed`](https://github.com/HaydenReeve/st
 - `.github/actions/code-quality/action.yml` calls the shared action and names its version. Set `solution` to the name of your solution file at the repository root, or remove it if the repository has no C#. GitHub's built-in token can't merge a change to a workflow file, so this separate file lets a Dependabot update merge itself.
 - `.github/workflows/code_quality.yml` runs that action on each pull request.
 - `.github/dependabot.yml` and `.github/workflows/merge_shared_updates.yml` update the version. After you merge these files, add `Code quality` to the repository's `required_checks` in `rulesets/repositories.json`, and [apply the rules](#apply-the-rules). That also turns on auto-merge, and GitHub then merges an update only after the check passes.
-
-The action installs the linters.
 
 For C#, copy the three files in `actions/code-quality/rules/` into your repository, as `.editorconfig`, `Example.sln.DotSettings`, and `.config/dotnet-tools.json`. Replace `Example.sln` with the name of your solution file. Rider and the cleanup commands in the comment read these copies. The check itself uses the shared files.
 
@@ -461,7 +459,7 @@ Put an identifier in backticks to exempt it, such as `` `color` ``. That works i
 
 Write each test as [Write a test](#write-a-test) describes.
 
-Run the tests from the repository root, in Git Bash on Windows. They need Git 2.41 or later, [gitleaks](https://github.com/gitleaks/gitleaks), PowerShell 7, [uv](https://docs.astral.sh/uv/), Node.js, and the .NET 10 SDK. A missing tool fails a test.
+Run the tests from the repository root, in Git Bash on Windows. They need Git 2.41 or later, [gitleaks](https://github.com/gitleaks/gitleaks), [jq](https://jqlang.org), PowerShell 7, [uv](https://docs.astral.sh/uv/), Node.js, and the .NET 10 SDK. A missing tool fails a test.
 
 ```sh
 uv run python -m unittest discover -s tests

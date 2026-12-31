@@ -5,6 +5,23 @@ from pull_request import PullRequest
 CHECK, REPORT = "Check", "Report"
 # The exit code when the change has something to fix. Code 1 says that the check itself broke.
 TO_FIX = 3
+# A stand-in for `dotnet`. It cleans up double spaces, its build fails on a file named `Broken.cs`, and its solution file
+# lists the projects. In the folder that RUNS names, each build adds a line to `runs`, and waits for the seconds in `slow`.
+DOTNET = """#!/usr/bin/env bash
+if [ "$1" = --version ]; then [ ! -f global.json ]; exit; fi
+if [ "$1" = sln ]; then cat "$2"; exit; fi
+for argument; do case $argument in
+  -flp:LogFile=*)
+    if [ -n "${RUNS:-}" ]; then echo build >> "$RUNS/runs"; fi
+    if [ -n "${STS2_GAME_DIR:-}" ]; then touch "$STS2_GAME_DIR/mod"; fi
+    if [ -f "${RUNS:-}/slow" ]; then sleep "$(cat "$RUNS/slow")"; fi
+    log=${argument#*=}
+    if [ -f Broken.cs ]; then echo 'Broken.cs(1,1,1,2): error CS1: Broken. [A.csproj]' > "${log%;*}"; exit 1; fi
+    : > "${log%;*}" ;;
+  --output=*) echo '{"runs": [{"results": []}]}' > "${argument#*=}" ;;
+  cleanupcode) if ls *.cs > /dev/null 2>&1; then sed -i 's/  */ /g' *.cs; fi ;;
+esac; done
+"""
 
 
 def pull_request(folder, solution="App.sln", tools=None):

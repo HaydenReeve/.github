@@ -29,10 +29,10 @@ git read-tree HEAD
 git add --all
 tree="$(git write-tree)"
 unset GIT_INDEX_FILE
-## A fixed author and date give the same work the same commit, so the last result still holds for it. The message is the
-## version of this check.
+## A fixed author and date give the same work the same commit, so the last result still holds for it. The message names
+## the rest that decides a result: the version of this check, its own uncommitted changes, and the solution.
 export GIT_AUTHOR_DATE='2000-01-01T00:00Z' GIT_COMMITTER_DATE='2000-01-01T00:00Z'
-version="$(git -C "$hub" rev-parse HEAD 2> /dev/null || true)"
+version="$(git -C "$hub" rev-parse HEAD) $(git -C "$hub" diff HEAD | git hash-object --stdin) ${SOLUTION-*}"
 change="$(git -c user.name=check -c user.email=check commit-tree "$tree" -p "$base" -m "$version")"
 if [ -f "$store/last" ] && read -r known code < "$store/last" && [ "$known" = "$change" ]; then
   tail -n +2 "$store/last"

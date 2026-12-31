@@ -17,7 +17,7 @@ from filelock import FileLock
 from checks import BIOME, FORMATTING, HUB, LINTERS, RUFF, SCRIPT_ANALYZER, needed, parse_inspection
 
 OUT = Path(os.environ["RUNNER_TEMP"]) / "code-quality"
-# The tools that no lock file covers, and Biome's own folder. Both stay for the next check.
+# Both folders stay for the next check. The first is for a tool that has no lock file.
 TOOLS, NODE = HUB / ".tools", HUB / "node_modules" / "@biomejs"
 SCRIPT_ANALYZER_SHA256 = "14e634c828eb98efb9f40b2918ba90f139ed5eccdf663a2a747736d996995d60"
 POWERSHELL = (
@@ -89,21 +89,8 @@ def install() -> None:
         module = TOOLS / SCRIPT_ANALYZER / version
         if SCRIPT_ANALYZER in needed(OUT) and not module.exists():
             package = TOOLS / f"{SCRIPT_ANALYZER}.{version}.nupkg"
-            subprocess.run(
-                [
-                    "curl",
-                    "--fail",
-                    "--silent",
-                    "--show-error",
-                    "--location",
-                    "--retry",
-                    "3",
-                    "--output",
-                    package,
-                    f"https://github.com/PowerShell/{SCRIPT_ANALYZER}/releases/download/{version}/{package.name}",
-                ],
-                check=True,
-            )
+            url = f"https://github.com/PowerShell/{SCRIPT_ANALYZER}/releases/download/{version}/{package.name}"
+            subprocess.run(["curl", "-fsSL", "--retry", "3", "--output", package, url], check=True)
             if hashlib.sha256(package.read_bytes()).hexdigest() != SCRIPT_ANALYZER_SHA256:
                 raise SystemExit(f"::error::{package.name} doesn't have the expected SHA-256.")
             shutil.unpack_archive(package, TOOLS / "unfinished", "zip")
