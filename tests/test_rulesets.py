@@ -334,19 +334,18 @@ class RulesetTests(unittest.TestCase):
         self.assertEqual(self.required("Tested Tags"), ["Unit tests"])
         self.assertIs(tested["rules"][-1]["parameters"]["do_not_enforce_on_create"], False)
 
-    def test_version_tags_lose_the_v_only_while_a_repository_asks(self):
-        def names():
-            tags = "Conventional Tag Names", "Version Tags", "Tested Tags"
-            allowed, protected, tested = (self.ruleset(name)["conditions"]["ref_name"] for name in tags)
-            return allowed["exclude"], protected["include"], tested["include"]
-
+    def test_version_tags_lose_the_v_only_in_the_repository_that_asks(self):
+        self.github.repositories["other"] = good_repository()
+        self.listed["other"] = {"required_checks": ["Unit tests"]}
         self.listed["example"] |= {"tested_tags": ["Unit tests"], "bare_version_tags": True}
-        self.assertEqual(self.run_script("--apply")[0], 0)
-        self.assertEqual(names(), (["refs/tags/[0-9]*.[0-9]*.[0-9]*"],) * 3)
-
-        del self.listed["example"]["bare_version_tags"]
-        self.assertEqual(self.run_script("--apply")[0], 0)
-        self.assertEqual(names(), ([VERSIONS],) * 3)
+        code, report = self.run_script("--apply")
+        self.assertEqual(code, 0, report)
+        self.assertIn("other: matches", report)
+        tags = "Conventional Tag Names", "Version Tags", "Tested Tags"
+        allowed, protected, tested = (self.ruleset(name)["conditions"]["ref_name"] for name in tags)
+        self.assertEqual(
+            (allowed["exclude"], protected["include"], tested["include"]), (["refs/tags/[0-9]*.[0-9]*.[0-9]*"],) * 3
+        )
 
     def test_a_refused_change_is_named_and_the_rest_still_happens(self):
         self.ruleset("Main")["bypass_actors"] = [{**ADMINS, "bypass_mode": "always"}]
