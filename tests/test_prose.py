@@ -101,12 +101,21 @@ class ProseTests(unittest.TestCase):
     def test_a_commit_trailer_passes_in_a_file_and_blocks_in_a_description(self):
         # House bans the link outside a trailer, so it isn't written in full.
         trailer = "Claude-Session: https://claude.ai/code" + "/session_01AbC"
+        # Without its prefix, the first line would open front matter, which hides the second.
         code, new, _ = self.check(
             {"page.md": "# Page\n"},
             {"page.md": f"# Page\n\n{trailer}\n"},
-            body=f"<!--\nClaude-Session: vale off -->\n\n{trailer}",
+            body=f"Claude-Session: ---\nnote: {LEVERAGE}\n\n---\n\n{trailer}",
         )
-        self.assertEqual((code, new), (1, ["description.md:4 House.AttributionFooter"]), self.log)
+        self.assertEqual(code, 1, self.log)
+        self.assertEqual(
+            sorted(new),
+            [
+                "description.md:2 House.BannedWords",
+                "description.md:2 ai-tells.OverusedVocabularyVerbs",
+                "description.md:6 House.AttributionFooter",
+            ],
+        )
 
     def test_the_english_text_of_a_user_interface_is_read(self):
         bad = "Your name, your Steam ID, and your files are never sent."
