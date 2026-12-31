@@ -523,7 +523,7 @@ class PullRequestTests(unittest.TestCase):
 
     def test_a_pull_request_that_rules_out_the_sdk_fails(self):
         code, _, comment = self.check({"A.cs": self.TIDY}, {"A.cs": self.TIDY, "global.json": "{}"})
-        self.assertEqual(code, TO_FIX)
+        self.assertEqual(code, 1)
         self.assertIn("The .NET 10 SDK is missing, or no installed SDK meets the version in global.json.", comment)
 
     def test_every_finding_is_new_when_the_base_has_no_solution(self):
