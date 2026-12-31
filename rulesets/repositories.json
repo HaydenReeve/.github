@@ -4,6 +4,7 @@
   "ComfyUI-Better-Strings": { "required_checks": ["Unit tests", "Code quality", "Prose quality"] },
   "WindhawkPal": { "required_checks": ["Unit tests", "Code quality", "Prose quality"] },
   "github-ui-tweaks": { "required_checks": ["Unit tests", "Code quality", "Prose quality"] },
+  "obsidian-lean-terminal-flow": { "required_checks": ["Unit tests", "Code quality", "Prose quality"], "bare_version_tags": true },
   "sts2-cosmetic-vanilla-saves": { "required_checks": ["Unit tests", "Code quality", "Prose quality"] },
   "sts2-ludicrous-speed": { "required_checks": ["Unit tests", "Code quality", "Prose quality"] },
   "sts2-route-planner": { "required_checks": ["Unit tests", "Code quality", "Prose quality"] },

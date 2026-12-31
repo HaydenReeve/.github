@@ -253,6 +253,7 @@ It needs Python 3.11 or later, and the [GitHub CLI](https://cli.github.com) with
 - `rulesets/repositories.json` lists each public repository with the other checks it requires. A repository can also ask for these:
   - `"release_branches": true` protects `release/*` branches with the rules of the main branch.
   - `"tested_tags": ["Unit tests"]` adds the Tested Tags ruleset. It tells GitHub to refuse a version tag until the checks in this list pass on its commit. List only checks that run on pushes to `main`, or GitHub refuses every version tag there. `Prose quality` and `Leak guard` run only on pull requests. `.github` uses it, because the other repositories take its version tags straight away.
+  - `"bare_version_tags": true` makes that repository's version tags `1.2.3` in place of `v1.2.3`. Use it only where a host needs the tag to equal the version, as Obsidian's plugin directory does. The repository's older tags with a `v` then have no protection.
 
 ### Apply the rules
 
