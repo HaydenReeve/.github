@@ -38,7 +38,7 @@ These C# rules block a new finding in every project that doesn't already silence
 | A new error or warning from the compiler, inspection, or a linter | Fails, even when the pull request fixes another one |
 | A tidy file that becomes untidy, or a new file that is untidy | Fails, even when the pull request tidies another one |
 | Another formatting problem in a file that was already untidy | Passes |
-| A finding that is also on the base branch, even when its line moved or its file has a new name | Passes |
+| A finding that is also on the base branch, even when its line moved to another file or its file has a new name | Passes |
 | A new suggestion | Passes |
 | A project that isn't in the solution, even an old one | Fails |
 | A new suppression without a reason | Fails |
@@ -102,9 +102,10 @@ The check turns on the .NET analysers and the XML comment rules itself. To see t
 The check can miss some problems, and it can block a pull request that you expect to pass.
 
 - On your computer, the check uses the rules and the tools of your own copy of this repository. It can give another result on GitHub, where your repository names the version.
-- The check pairs findings by file, rule, and flagged text, and it ignores line numbers. The flagged text is the code that the tool points at. A pull request can fix one finding and add another with the same rule and text in the same file. The check reads that as a moved line and passes it.
+- The check pairs findings by file, rule, and flagged text, and it ignores line numbers. The flagged text is the code that the tool points at. A pull request can fix one finding and add another with the same rule and text in the same file, or in a file that its code went to. The check reads that as a moved line and passes it.
 - When a pull request edits the flagged text of an old finding, the finding counts as new.
-- A finding that moves to another file counts as new, unless Git reads the move as a rename of the whole file.
+- Git's own record of moved lines, `git blame -w -C`, names the files that a file's code came from, and an old finding there pairs too. Git doesn't see a move of fewer than 40 letters and digits. It names only one file when several contained the same code. In both cases, an old finding can count as new.
+- A suppression that moves to another file counts as new, so it needs a reason there.
 - The check reads a base branch as broken code when each build error comes from a mistake in the repository. Such an error is in a `.cs` file, or has a compiler, SDK, NuGet, or MSBuild code that reports a mistake of that kind. A base branch whose only solution files are in folders, or whose `global.json` no installed .NET SDK satisfies, also reads as broken code. Any other error counts as a build that didn't finish.
 - Some mistakes give an error like that on every run, such as a package source that no longer exists. The base branch then blocks its own repair. To merge it, an owner removes the required check from the Main ruleset in the repository's settings, merges, then [applies the rules](#apply-the-rules) again.
 - When a package source is down and NuGet reports only that a package doesn't exist, the base branch reads as broken code. New findings then pass, and the comment says that it couldn't compare them.

@@ -5,11 +5,13 @@ comment. It reads the tools' results from `code-quality/` in the folder that `RU
 import json
 import os
 import re
+import subprocess
 import sys
 from collections import Counter, defaultdict
 from collections.abc import Callable
 from dataclasses import dataclass, field, replace
 from functools import cache, partial
+from itertools import product
 from pathlib import Path
 from urllib.parse import quote, unquote
 
@@ -439,8 +441,18 @@ def outside(path: str) -> bool:
     return path.startswith("/") or ":" in path
 
 
-def compare(base: Side, head: Side, change: Change) -> Verdict:
-    """Pairs each finding with one on the base that has the same tool, level, file, rule, and flagged text."""
+@cache
+def origins(path: str) -> list[str]:
+    """Names the files on the base branch that a file's code came from, by Git's own record of moved lines."""
+    command = ["git", "blame", "-w", "-C", "--ignore-revs-file=", "--line-porcelain", "HEAD^1..HEAD", "--", path]
+    blame = subprocess.run(command, check=False, capture_output=True).stdout.decode("utf-8", "replace")
+    return sorted(set(re.findall(r"^filename (.+)$", blame, re.MULTILINE)))
+
+
+def compare(base: Side, head: Side, change: Change, origins: Callable[[str], list[str]] = lambda path: []) -> Verdict:
+    """Pairs each finding with one on the base that has the same tool, level, file, rule, and flagged text. With
+    `origins`, a finding also pairs in a file that some code of its own file came from.
+    """
 
     def key(finding: Finding, path: str) -> tuple[str, ...]:
         # The path of a package contains its version, which an update changes.
@@ -453,14 +465,24 @@ def compare(base: Side, head: Side, change: Change) -> Verdict:
         if base.broken and finding.tool in DOTNET:
             continue
         unpaired[key(finding, change.moved.get(finding.path, finding.path))].append(finding)
+
+    def places(finding: Finding, follow: bool) -> list[str]:
+        # An untidy file has no text to follow.
+        sources = origins(finding.path) if follow and finding.flagged else []
+        return [finding.path, *(change.moved.get(path, path) for path in sources)]
+
+    def pair(finding: Finding, path: str, exact: bool) -> bool:
+        old = unpaired[key(finding, path)]
+        match = next((each for each in old if not exact or each.message == finding.message), None)
+        if match:
+            old.remove(match)
+        return bool(match)
+
     # A finding with the same message pairs first. Otherwise a second version of it could pass as the old one.
     paired = set()
-    for exact in (True, False):
+    for follow, exact in product((False, True), (True, False)):
         for index, finding in enumerate(head.findings):
-            pairs = [] if index in paired else unpaired[key(finding, finding.path)]
-            match = next((pair for pair in pairs if not exact or pair.message == finding.message), None)
-            if match:
-                pairs.remove(match)
+            if index not in paired and any(pair(finding, path, exact) for path in places(finding, follow)):
                 paired.add(index)
     old = [finding for index, finding in enumerate(head.findings) if index in paired]
     new = [finding for index, finding in enumerate(head.findings) if index not in paired]
@@ -969,7 +991,7 @@ def report(out: Path) -> int:
         read(out / "head" / "outside").splitlines(),
         read(out / "checks").split("\0")[:-1],
     )
-    verdict = compare(read_side(out / "base"), read_side(out / "head"), change)
+    verdict = compare(read_side(out / "base"), read_side(out / "head"), change, origins)
     solution = os.environ["SOLUTION"]
     target = ", ".join(
         [solution] * (COMPILER in needed(out))
