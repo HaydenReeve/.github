@@ -136,8 +136,11 @@ class LinterTests(unittest.TestCase):
         old = nested("old", 16)
         # Another function takes the place of an old one, under the same decorator.
         old["renamed.py"] = nested("old", 16)["old.py"]
+        settings = {"complexipy.toml": 'force-exclude = true\nexclude = ["**"]\n'}
         renamed = {"renamed.py": nested("renamed", 16)["renamed.py"]}
-        pull = self.open(old, {**nested("old", 17), **nested("fits", 15), **nested("tangled", 16), **renamed})
+        pull = self.open(
+            old, {**nested("old", 17), **nested("fits", 15), **nested("tangled", 16), **renamed, **settings}
+        )
         code, log = pull.run(CHECK)
         self.assertEqual(code, TO_FIX)
         found = re.findall(r"^new \w+: (\S+):1: .* (?:CC001|\S+Complexity)$", log, re.MULTILINE)

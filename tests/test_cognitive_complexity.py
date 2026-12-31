@@ -438,6 +438,7 @@ class Functions(List<int> numbers, bool a)
     // Each accessor, constructor, and operator is a member of its own. An accessor's score is at the property's name.
     int Property { get => a ? 1 : 0; set { } } // = 1
     int Short => a ? 1 : 0; // = 1
+    int Kept { get => a ? 1 : field; set => field = a ? 1 : 0; } = numbers == null ? 1 : 0; // = 1
     int Default { get; } = numbers == null ? 1 : 0; // = 1
     Functions(int number) : this([], false) { if (number > 1) { } } // = 1
     public static int operator +(Functions left, int right) => right > 1 ? 1 : 0; // = 1

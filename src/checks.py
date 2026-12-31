@@ -69,10 +69,12 @@ BLOCKING = ("error", "warning")
 LEVELS = (*BLOCKING, "suggestion")
 
 RED, GREEN, GREY = "cf222e", "1a7f37", "6e7781"
-# This rule points at a part of a function that is in many others, such as an arrow. Its whole first line names it.
+# This rule points at a part of a function that is in many others, such as an arrow. The whole line tells more of them apart.
 SCRIPT_COMPLEXITY = "lint/complexity/noExcessiveCognitiveComplexity"
 # This rule points at a function's decorator when it has one. Its message names the function.
 PYTHON_COMPLEXITY = "CC001"
+# A score changes with each edit, and between two projects that compile the same file.
+SCORE = re.compile(r"complexity of '?\d+")
 # These keep the comment short and within GitHub's 65,536-character limit. The job log lists every finding.
 LIST_LIMIT = 10
 MESSAGE_LIMIT = 500
@@ -257,7 +259,7 @@ def parse_build(log: str, root: Path) -> list[Finding]:
             # A package update changes the version in a message, and the finding stays the same one.
             flagged = flagged_text(root / path, *region) if len(region) == 4 else VERSION.sub("", message)
             # The whole region tells two warnings on one line apart.
-            findings[path, match["region"], match["rule"], message] = Finding(
+            findings[path, match["region"], match["rule"], SCORE.sub("", message)] = Finding(
                 COMPILER, path, region[0], match["rule"] or "", message, match["level"], flagged or message
             )
         elif not findings:
@@ -282,7 +284,7 @@ def parse_inspection(sarif: str, root: Path, tool: str = INSPECTION) -> list[Fin
             region[1:] = 1, region[0] + 1, 1
         flagged = flagged_text(root / path, *region) if all(region) else ""
         if result["ruleId"] == PYTHON_COMPLEXITY:
-            flagged = message.partition(" has ")[0]
+            flagged = SCORE.sub("", message)
         findings.append(
             Finding(tool, path, region[0], result["ruleId"], message, SARIF_LEVELS[result["level"]], flagged or message)
         )

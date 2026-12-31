@@ -50,7 +50,9 @@ comm -23 <(git --icase-pathspecs ls-files '*.csproj' | sort) \
 
 ## Removes every rule file in the repository, because one in a folder would override the shared rules there.
 git --icase-pathspecs rm -r --quiet --ignore-unmatch -- \
-  '*.editorconfig' '*.globalconfig' '*.dotsettings' '*.dotsettings.user' '*codemetricsconfig.txt'
+  '*.editorconfig' '*.globalconfig' '*.dotsettings' '*.dotsettings.user'
+## A project names this file, so its build needs it. An empty one leaves CA1502 at its default limit.
+git --icase-pathspecs ls-files -z '*codemetricsconfig.txt' | xargs -0 -r truncate --size=0
 mkdir -p .config
 cp "$rules/dotnet-tools.json" .config/dotnet-tools.json
 cp "$rules/.editorconfig" .editorconfig

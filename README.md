@@ -62,7 +62,7 @@ A function with many branches inside each other is hard to follow, so a new one 
 | Cognitive complexity, from [the paper by G. Ann Campbell](https://www.sonarsource.com/docs/CognitiveComplexity.pdf) | 15 | C#, JavaScript, TypeScript, and Python | `HR0002`, a rule in this repository, for C#. Biome and complexipy for the others. |
 | Cyclomatic complexity | 25 | C# | [`CA1502`](https://learn.microsoft.com/dotnet/fundamentals/code-analysis/quality-rules/ca1502), a rule of .NET |
 
-The first measure adds more for each level of nesting, and passes a long flat `switch`. The second one catches that. To fix a finding, use fewer levels, or move a part of the code into a function of its own. When neither makes the code clearer, silence the rule with a reason.
+The first measure adds more for each level of nesting, and passes a long flat `switch`. The second one catches a `switch` statement of that kind. To fix a finding, use fewer levels, or move a part of the code into a function of its own. When neither makes the code clearer, silence the rule with a reason.
 
 ### Check your work before you push
 
@@ -121,14 +121,16 @@ The check can miss some problems, and it can block a pull request that you expec
 - The check reads a base branch as broken code when each build error comes from a mistake in the repository. Such an error is in a `.cs` file, or has a compiler, SDK, NuGet, or MSBuild code that reports a mistake of that kind. A base branch whose only solution files are in folders, or whose `global.json` no installed .NET SDK satisfies, also reads as broken code. Any other error counts as a build that didn't finish.
 - Some mistakes give an error like that on every run, such as a package source that no longer exists. The base branch then blocks its own repair. To merge it, an owner removes the required check from the Main ruleset in the repository's settings, merges, then [applies the rules](#apply-the-rules) again.
 - When a package source is down and NuGet reports only that a package doesn't exist, the base branch reads as broken code. New findings then pass, and the comment says that it couldn't compare them.
-- The check ignores a repository's own `.editorconfig`, `.globalconfig`, `.DotSettings`, `CodeMetricsConfig.txt`, `ruff.toml`, `pyproject.toml`, `biome.json`, `package.json`, and `PSScriptAnalyzerSettings.psd1` files in every folder. For C#, it also turns off `TreatWarningsAsErrors` and `WarningsAsErrors`, so an old warning can't stop the build.
+- The check ignores a repository's own `.editorconfig`, `.globalconfig`, `.DotSettings`, `CodeMetricsConfig.txt`, `ruff.toml`, `complexipy.toml`, `pyproject.toml`, `biome.json`, `package.json`, and `PSScriptAnalyzerSettings.psd1` files in every folder. For C#, it also turns off `TreatWarningsAsErrors` and `WarningsAsErrors`, so an old warning can't stop the build.
 - It overrides `EnableNETAnalyzers`, `EnforceCodeStyleInBuild`, and `GenerateDocumentationFile`, whatever a project sets them to. It doesn't override `NoWarn`, `RunAnalyzers`, `AnalysisMode`, or `AnalysisLevel`. A new line that turns rules off with one of these needs a written reason. The rules stay off when that line is already on the base branch, and the comment doesn't list it.
 - The rules that .NET turns off by default stay off, such as `CA2000` for an object that is never disposed.
 - The check doesn't see an exception that escapes an `async void` method past a `catch` with a `when` filter, or from an `await` inside a `catch` or `finally`. It also misses one that a helper method or `ExceptionDispatchInfo` throws again, and any that escapes an `async` lambda on an event.
 - The rule for initialisers that depend on their order is `HR0001`, and it goes by names. It knows methods such as `ReadInt32`, `Pop`, and `NextId`, and types whose name ends in a word such as `Reader`, `Stream`, or `Random`. It misses any other source, a call after `?.`, and a call inside a lambda that runs at once.
 - `[NoReorder]` comes from the `JetBrains.Annotations` package, or from a class of that name in that namespace. It doesn't stop cleanup from turning a field into the property that returns it. For such a field, the check asks for the constructor's body even when the type has the mark.
 - An old function over a complexity limit passes when it grows. It counts as new under a new name, and in JavaScript and TypeScript also with a new first line.
-- C# without a solution file, Lua, C++, and PowerShell have no complexity limit.
+- These have no complexity limit: C# without a solution file, Lua, C++, PowerShell, the code of a script outside its functions, and a getter or setter in JavaScript or TypeScript.
+- Arrow functions whose parameters end on a line of their own, `) => {`, look the same to the check. A new one over the limit can then pass in the place of an old one.
+- `CA1502` doesn't count the arms of a `switch` expression.
 - `HR0002` gives a feature of C# that the paper doesn't name the score in `tests/test_cognitive_complexity.py`. It also misses recursion through an interface or a base class.
 - Rider and your own build don't show `HR0001` and `HR0002`, because only the check loads them. Rider's own hint for complexity can give a lower score.
 - A project counts as a test project when `IsTestProject` or `IsTestingPlatformApplication` is `true`. `Microsoft.NET.Test.Sdk` sets the first and `Microsoft.Testing.Platform` the second. Any other project can set one to skip the rules for XML comments and unused results.

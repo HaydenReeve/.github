@@ -50,9 +50,12 @@ public sealed class CognitiveComplexity : DiagnosticAnalyzer
                         .TryGetValue("dotnet_code_quality.HR0002.limit", out string? limit))
                     return;
 
-                SyntaxNode code = found.OwningSymbol is IFieldSymbol field
-                    ? field.DeclaringSyntaxReferences[0].GetSyntax()
-                    : found.CodeBlock;
+                SyntaxNode code = found.OwningSymbol switch
+                {
+                    IFieldSymbol field => field.DeclaringSyntaxReferences[0].GetSyntax(),
+                    IPropertySymbol => ((PropertyDeclarationSyntax)found.CodeBlock).Initializer!,
+                    _ => found.CodeBlock
+                };
                 List<SyntaxNode> nodes = code.DescendantNodes(node => node == code || IsRead(node)).ToList();
                 IEnumerable<ISymbol> inside = nodes
                     .OfType<LocalFunctionStatementSyntax>()

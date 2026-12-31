@@ -42,7 +42,14 @@ LINT = {
         "--output-format=sarif",
     ),
     BIOME: ("biome", "lint", BIOME_RULES, "--max-diagnostics=none", "--reporter=sarif"),
-    COMPLEXIPY: ("complexipy", "--max-complexity-allowed=15", "--quiet", "--output-format=sarif", "--output=-"),
+    COMPLEXIPY: (
+        "complexipy",
+        "--isolated",
+        "--max-complexity-allowed=15",
+        "--quiet",
+        "--output-format=sarif",
+        "--output=-",
+    ),
     SCRIPT_ANALYZER: (*POWERSHELL, "lint"),
 }
 TIDY = {
