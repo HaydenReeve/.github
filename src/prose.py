@@ -70,6 +70,9 @@ CANARIES = {
 MARKER = re.compile(r"(?:<!--\s*|^)vale\s+(?:off|styles?\s+=.*?|[^=<>]+=\s+(?:NO|off))\s*(?=-->|$)")
 # A comment that ends one of those. It isn't a reason for the next one.
 END = re.compile(r"<!--\s*vale\s+(?:on|[^=<>]+=\s+(?:YES|on))\s*-->")
+# The start of a commit message's trailer, which House lets link to its session when one space follows the colon. That
+# exception doesn't cover a title or a description, because attribution belongs in commit messages.
+TRAILER = re.compile(r"^(Claude-Session:) ", re.IGNORECASE | re.MULTILINE)
 # Text in backticks. Vale obeys no marker there, so it's an example.
 CODE_SPAN = re.compile(r"(?<!`)(`+)(?!`).*?(?<!`)\1(?!`)")
 FRONT_MATTER = re.compile(rb"\A\s*(---|\+\+\+)[ \t\r]*\n.*?^\1[ \t\r]*$", re.DOTALL | re.MULTILINE)
@@ -91,7 +94,8 @@ def lint_text(out: Path) -> None:
     texts = {TITLE: pull["title"], DESCRIPTION: OPENING.sub(r"\1***", pull["body"] or "")}
     (out / "pull").mkdir(exist_ok=True)
     for name, value in (texts | CANARIES).items():
-        value = without_markers(value).replace("\r", "")
+        # A second space ends the exception, and the line still starts as it did.
+        value = TRAILER.sub(r"\1  ", without_markers(value).replace("\r", ""))
         (out / "pull" / name).write_text(value + "\n", encoding="utf-8", newline="\n")
     # Plainsong judges the structure of a page, which a short description doesn't have.
     rules = (out / "rules.ini").read_text(encoding="utf-8")
