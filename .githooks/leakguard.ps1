@@ -20,7 +20,6 @@ param(
 
 $ErrorActionPreference = 'Stop'
 [Console]::OutputEncoding = [Text.Encoding]::UTF8
-$OutputEncoding = [Text.Encoding]::UTF8
 
 function Fail([string]$Message) {
     [Console]::Error.WriteLine("leakguard: $Message")
@@ -99,14 +98,11 @@ function Test-ContainsAny([string]$Text, [string[]]$Terms) {
     return $false
 }
 
-$findings = [Collections.Generic.List[string]]::new()
-# The findings inside files. The report writes each location, once every scan of the
-# file's name has finished.
-$fileFindings = [Collections.Generic.List[object]]::new()
-# The text outside the files, such as commit messages and file names, for the
-# credential scan.
-$texts = [Collections.Generic.List[object]]::new()
-# The location to print for each file whose name holds a leak.
+$findings = [Collections.Generic.List[object]]::new()
+# Every text to scan: a commit's message, the pull request's text, the name of a branch
+# or a file, or the lines that a commit adds to one place in a file.
+$sources = [Collections.Generic.List[hashtable]]::new()
+# The place to print for each file whose name holds a leak.
 $hiddenFiles = [Collections.Generic.Dictionary[string, string]]::new([StringComparer]::Ordinal)
 
 # Gives each rule that the text breaks.
@@ -123,21 +119,25 @@ function Get-BrokenRule([string]$Text) {
     if (Test-ContainsAny $termText $denyTerms) { 'denylist' }
 }
 
-# Scans one line of text that is outside the files. A file's name also gives the file
-# and its number, and has a location only when the name is new.
-function Test-Text([string]$Text, [string]$Location, [string]$File, [string]$Number) {
-    $source = [pscustomobject]@{ Text = $Text; Location = $Location; File = $File; Number = $Number }
-    foreach ($rule in Get-BrokenRule $Text) { Add-TextFinding $rule $source }
-    $texts.Add($source)
+# Tests each line of a text against the rules, and keeps the text for the credential scan.
+# A source has its Text, the Place to print, and the number of its first Line there. A
+# source of lines from a file also has File, the file's path. A source for a file's name
+# also has Names, the place that a leak in it hides, and Number, the text to print there.
+function Add-Source([hashtable]$Source) {
+    $sources.Add($Source)
+    $n = 0
+    foreach ($line in $Source.Text) {
+        foreach ($rule in Get-BrokenRule $line) { Add-Finding $rule $Source $n }
+        $n++
+    }
 }
 
-function Add-TextFinding([string]$Rule, $Source) {
-    if ($Source.Location) { $findings.Add("$Rule $($Source.Location)") }
-    if ($Source.File) { $hiddenFiles[$Source.File] = $Source.Number }
-}
-
-function Add-FileFinding([string]$Rule, [string]$File, [int]$Line) {
-    $fileFindings.Add([pscustomobject]@{ Rule = $Rule; File = $File; Line = $Line })
+# A name without a place isn't new, so a leak in it only hides the name.
+function Add-Finding([string]$Rule, [hashtable]$Source, [int]$Index) {
+    if ($Source.Names) { $hiddenFiles[$Source.Names] = $Source.Number }
+    if ($Source.Place) {
+        $findings.Add([pscustomobject]@{ Rule = $Rule; Place = $Source.Place; Line = $Source.Line + $Index })
+    }
 }
 
 # Git quotes a file's name that holds a backslash, a quote, or a control character.
@@ -147,12 +147,14 @@ function ConvertFrom-GitName([string]$Name) {
 
 # Scans the added lines and the new file names of a diff from Get-Diff.
 function Test-Diff([string[]]$DiffLines, [string]$Prefix) {
-    $file = $null; $fileCount = 0; $newLine = 0; $oldLeft = 0; $newLeft = 0
+    $file = $null; $fileCount = 0; $oldLeft = 0; $newLeft = 0
     foreach ($line in $DiffLines) {
         if ($oldLeft -gt 0 -or $newLeft -gt 0) {
             if ($line.StartsWith([char]'+')) {
-                foreach ($rule in Get-BrokenRule $line.Substring(1)) { Add-FileFinding $rule $file $newLine }
-                $newLine++; $newLeft--
+                $added.Add($line.Substring(1))
+                if (--$newLeft -eq 0) {
+                    Add-Source @{ Place = "$Prefix$file"; Line = $newLine; Text = $added; File = $file }
+                }
             }
             elseif ($line.StartsWith([char]'-')) { $oldLeft-- }
             continue
@@ -161,22 +163,26 @@ function Test-Diff([string[]]$DiffLines, [string]$Prefix) {
         # renamed file has two names, and the last one is new.
         if ($line -match '^:\d+ \d+ \S+ \S+ (\w)\d*\t(?:.*\t)?(.*)$') {
             $fileCount++
-            $location = $Matches[1] -in 'A', 'C', 'R' ? "${Prefix}file name:$fileCount" : ''
+            $place = $Matches[1] -in 'A', 'C', 'R' ? "${Prefix}file name" : ''
             $name = ConvertFrom-GitName $Matches[2]
             # Git leaves out a path's first slash, so a profile path gets it back. The
             # exact case and the folder after it keep users/models.py and
             # home/index.html clean.
             $text = $name -creplace '^(?=(?:(?:mnt/)?[A-Za-z]/)?(?:Users|home)/[^/]+/)', '/' -replace '\p{C}', '?'
-            Test-Text $text $location "$Prefix$name" "${Prefix}file $fileCount"
+            Add-Source @{
+                Place = $place; Line = $fileCount; Text = $text
+                Names = "$Prefix$name"; Number = "${Prefix}file $fileCount"
+            }
         }
         # Git ends a name that contains a space with a tab.
         elseif ($line -match '^\+\+\+ (.*?)\t?$') {
-            $file = "$Prefix$((ConvertFrom-GitName $Matches[1]) -replace '^b/')"
+            $file = (ConvertFrom-GitName $Matches[1]) -replace '^b/'
         }
         elseif ($line -match '^@@ -\d+(?:,(\d+))? \+(\d+)(?:,(\d+))? @@') {
             $oldLeft = $Matches[1] ? [int]$Matches[1] : 1
             $newLine = [int]$Matches[2]
             $newLeft = $Matches[3] ? [int]$Matches[3] : 1
+            $added = [Collections.Generic.List[string]]::new()
         }
     }
 }
@@ -201,57 +207,50 @@ function Test-Commit([string]$Sha) {
     Test-Diff (Get-Diff 'show', '--format=', "--diff-merges=$merges", $Sha) "${short}:"
     $message = @(git log -1 --format=%B $Sha)
     if ($LASTEXITCODE -ne 0) { Fail "git could not read the message of commit $short" }
-    $n = 1
-    foreach ($line in $message) { Test-Text $line "${short}:message:$n"; $n++ }
+    Add-Source @{ Place = "${short}:message"; Line = 1; Text = $message }
 }
 
-# Runs gitleaks with the shared rules alone, and gives each credential it finds.
-# When a scan stops early, gitleaks can still exit with 0 and only log an error.
-function Find-Credential([string[]]$ScanArgs) {
-    $output = gitleaks @ScanArgs "--config=$(Join-Path $PSScriptRoot 'gitleaks.toml')" --ignore-gitleaks-allow `
+# Runs gitleaks once over every text, and adds a finding for each credential. Each text is
+# a file of its own in one new commit.
+function Test-Credential {
+    $end = [guid]::NewGuid()
+    $files = [Text.StringBuilder]::new("commit refs/scan`ncommitter <> 0 +0000`ndata 0`n")
+    function Add-File([string]$Path, [string]$Text) {
+        $null = $files.Append("M 100644 inline $Path`ndata <<$end`n$Text`n$end`n")
+    }
+    for ($n = 0; $n -lt $sources.Count; $n++) {
+        $text = $sources[$n].Text -join "`n"
+        if ($sources[$n].File) {
+            # Some rules read a file's folder or its extension, so its path stays, with ?
+            # for a quote, a backslash, or a control character.
+            Add-File "$n/$($sources[$n].File -replace '["\\\p{C}]', '?')" $text
+            continue
+        }
+        # Gitleaks finds some credentials only between spaces or quotes, and not in a name
+        # such as <credential>.txt. So this text comes again twice with spaces in place of
+        # punctuation. The first copy keeps the characters that many credentials hold. The
+        # second keeps everything inside a word, for a credential with dots or slashes.
+        Add-File "$n/1" $text
+        Add-File "$n/2" ($text -replace '[^\w~+=\n-]', ' ')
+        Add-File "$n/3" ($text -replace '(?<!\S)[^\w\s]+|[^\w\s]+(?!\S)', ' ')
+    }
+    # The last file holds a made-up credential, and a scan that misses it didn't finish.
+    Add-File 'end' ('gh' + 'p_R7tYq2WmZ4nBx9KcV6sLd1Hf8JgP3aUe5Xo0')
+    "${files}done`n" | git -C $repository fast-import --quiet --done
+    if ($LASTEXITCODE -ne 0) { Fail 'git could not store the text for the scan' }
+
+    # When a scan stops early, gitleaks can still exit with 0 and only log an error.
+    $output = gitleaks git $repository '--log-opts=--text refs/scan' `
+        "--config=$(Join-Path $PSScriptRoot 'gitleaks.toml')" --ignore-gitleaks-allow `
         "--gitleaks-ignore-path=$repository" --redact --no-banner --log-level error --exit-code 0 `
         --report-format json --report-path - 2>&1
     $log, $json = @($output).Where({ $_ -is [Management.Automation.ErrorRecord] }, 'Split')
-    if ($LASTEXITCODE -ne 0 -or $log) {
-        foreach ($line in $log) { [Console]::Error.WriteLine($line) }
-        Fail 'gitleaks did not finish'
+    foreach ($line in $log) { [Console]::Error.WriteLine($line) }
+    $leaks = $json | ConvertFrom-Json | Select-Object StartLine, @{ Name = 'Folder'; Expression = { ($_.File -split '/')[0] } }
+    if ($LASTEXITCODE -ne 0 -or $log -or $leaks.Folder -notcontains 'end') { Fail 'gitleaks did not finish' }
+    foreach ($leak in $leaks | Where-Object Folder -NE 'end' | Sort-Object { [int]$_.Folder }, StartLine -Unique) {
+        Add-Finding 'credential' $sources[[int]$leak.Folder] ($leak.StartLine - 1)
     }
-    return $json | ConvertFrom-Json
-}
-
-# Adds a finding for each credential in the files of the commits or the index.
-function Test-FileCredential([string[]]$ScanArgs) {
-    foreach ($leak in Find-Credential (@('git', $repository) + $ScanArgs)) {
-        $commit = $leak.Commit ? "$($leak.Commit.Substring(0, 7)):" : ''
-        Add-FileFinding 'credential' "$commit$($leak.File)" $leak.StartLine
-    }
-}
-
-# Adds a finding for each credential in the text outside the files. The scan slows the
-# commit, so it runs only when there is a finding to hide or new text to block.
-function Test-TextCredential {
-    if (-not $fileFindings -and -not ($texts | Where-Object Location)) { return }
-    # Gitleaks skips a file whose first 100,000 bytes look like a program or a
-    # document. Text that starts with MZ does, so the file starts with blank lines.
-    $blank = 100000
-    # Gitleaks finds some credentials only between spaces or quotes, and not in a name
-    # such as <credential>.txt. So all the text comes again twice with spaces in place
-    # of punctuation. The first copy keeps the characters that many credentials hold.
-    # The second keeps everything inside a word, for a credential with dots or slashes.
-    # Neither keeps a run of dashes, because the first line of a private key would then
-    # look like a whole key beside its own copy.
-    $lines = @($texts.Text) + @($texts.Text -replace '[^\w~+=-]|-{3,}', ' ') +
-    @($texts.Text -replace '(?<!\S)[^\w\s]+|[^\w\s]+(?!\S)', ' ')
-    # Gitleaks reports success without a word when it can't open the file. So the last
-    # line holds a made-up credential, and a scan that misses it didn't finish. Gitleaks
-    # reads a long text in parts, and the empty line keeps the credential in one of them.
-    $lines += '', ('gh' + 'p_R7tYq2WmZ4nBx9KcV6sLd1Hf8JgP3aUe5Xo0')
-    $file = Join-Path $temp 'text'
-    [IO.File]::WriteAllText($file, "`n" * $blank + ($lines -join "`n"))
-    $found = @(Find-Credential 'dir', $file | ForEach-Object { $_.StartLine - $blank - 1 } | Sort-Object -Unique)
-    if ($found[-1] -ne $lines.Count - 1) { Fail 'gitleaks did not finish' }
-    foreach ($index in $found | Select-Object -SkipLast 1 | ForEach-Object { $_ % $texts.Count } |
-            Sort-Object -Unique) { Add-TextFinding 'credential' $texts[$index] }
 }
 
 # Points Git and gitleaks at an empty repository that borrows the original's objects. A
@@ -261,7 +260,7 @@ function Test-TextCredential {
 function Enter-Repository([string[]]$Range) {
     if ($Range) {
         $commits = @(git rev-parse @Range)
-        if ($LASTEXITCODE -ne 0) { Fail 'git could not find the commits' }
+        if ($LASTEXITCODE -ne 0) { Fail 'git could not find the commits. A branch or a tag must lead to one.' }
     }
     $format, $objects, $shallow = git rev-parse --path-format=absolute --show-object-format `
         --git-path objects --git-path shallow
@@ -270,14 +269,13 @@ function Enter-Repository([string[]]$Range) {
     # A Git that comes with another program finds its own commands with this variable.
     Get-ChildItem env:GIT_* | Where-Object Name -NE 'GIT_EXEC_PATH' | Remove-Item
     $env:GIT_CONFIG_NOSYSTEM = $env:GIT_ATTR_NOSYSTEM = 1
-    # Without this one setting, Git for Windows can't read an object at a long path.
+    # Without the first setting, Git for Windows can't read an object at a long path.
+    # Without the second, it refuses a name that Windows can't have, such as aux.md.
     $env:GIT_CONFIG_GLOBAL = Join-Path $temp 'settings'
-    [IO.File]::WriteAllText($env:GIT_CONFIG_GLOBAL, "[core]`n`tlongpaths = true`n")
+    [IO.File]::WriteAllText($env:GIT_CONFIG_GLOBAL, "[core]`n`tlongpaths = true`n`tprotectNTFS = false`n")
     # Git also looks for the user's attributes here.
     $env:XDG_CONFIG_HOME = $temp
     $env:GIT_DEFAULT_REF_FORMAT = 'files'
-    # Gitleaks takes any hint from Git for an error.
-    $env:GIT_ADVICE = 0
     git init --quiet --bare --template= "--object-format=$format" $repository
     if ($LASTEXITCODE -ne 0) { Fail 'git could not make a repository for the scan' }
     [IO.File]::WriteAllText("$repository/objects/info/alternates", "$objects`n")
@@ -303,7 +301,6 @@ function Test-Range {
     $commits = @(git rev-list @range)
     if ($LASTEXITCODE -ne 0) { Fail 'git could not read the commits' }
     foreach ($sha in $commits) { Test-Commit $sha }
-    if ($commits) { Test-FileCredential "--log-opts=--diff-merges=remerge $range" }
     return $commits.Count
 }
 
@@ -324,19 +321,13 @@ try {
         # Git can keep part of a large index in a second file.
         Get-ChildItem -LiteralPath $gitFolder -Filter 'sharedindex.*' | Copy-Item -Destination $repository
         Test-Diff (Get-Diff 'diff', '--cached') ''
-        Test-FileCredential '--pre-commit', '--staged'
-        Test-TextCredential
     }
     elseif ($Mode -eq 'ci') {
         $range, $textFile = $HookArgs
         if (-not $range) { Fail 'ci needs a range of commits' }
         Enter-Repository $range
         $scope = "$(Test-Range) commit(s)"
-        if ($textFile) {
-            $n = 1
-            foreach ($line in @(Get-Content -LiteralPath $textFile -Encoding utf8)) { Test-Text $line "text:$n"; $n++ }
-        }
-        Test-TextCredential
+        if ($textFile) { Add-Source @{ Place = 'text'; Line = 1; Text = Get-Content -LiteralPath $textFile -Encoding utf8 } }
     }
     else {
         # pre-push: git passes <remote name> <url>. When pushing straight to a URL
@@ -346,36 +337,35 @@ try {
         $isConfigured = $remote -and (@(git remote) -contains $remote)
         $exclude = $isConfigured ? @('--not', "--remotes=$remote") : @()
 
-        $tips = @(); $n = 1
+        $tips = @()
         foreach ($refLine in [Console]::In.ReadToEnd() -split "`r?`n") {
             $parts = $refLine.Trim() -split '\s+'
             if ($parts.Count -lt 4) { continue }
             $localSha, $remoteRef = $parts[1..2]
             if ($localSha -match '^0+$') { continue }   # branch deletion
             $tips += $localSha
-            Test-Text $remoteRef "$($localSha.Substring(0, 7)):branch name:$n"
-            $n++
+            Add-Source @{ Place = "$($localSha.Substring(0, 7)):branch name"; Line = $tips.Count; Text = $remoteRef }
         }
         $commitCount = 0
         if ($tips) {
             Enter-Repository ($tips + $exclude)
             $commitCount = Test-Range
-            Test-TextCredential
         }
         $scope = "$commitCount pushed commit(s)"
     }
+    if ($sources.Count) { Test-Credential }
 }
 finally { Remove-Item -LiteralPath $temp -Recurse -Force }
 
 # --- Report ------------------------------------------------------------------------
 
 # A line break in a file's name would split a finding in two.
-$findings = @(foreach ($f in $fileFindings) {
-        "$($f.Rule) $($hiddenFiles[$f.File] ?? ($f.File -replace '\p{C}', '?')):$($f.Line)"
-    }) + $findings
-foreach ($f in $findings) { [Console]::Error.WriteLine("leakguard: $f") }
+foreach ($f in $findings) {
+    $place = $hiddenFiles[$f.Place] ?? ($f.Place -replace '\p{C}', '?')
+    [Console]::Error.WriteLine("leakguard: $($f.Rule) ${place}:$($f.Line)")
+}
 if ($findings.Count -gt 0) {
-    $rules = ($findings | ForEach-Object { ($_ -split ' ')[0] } | Select-Object -Unique) -join ', '
+    $rules = ($findings.Rule | Select-Object -Unique) -join ', '
     Fail "$($findings.Count) finding(s) in $scope [$rules]; $Mode blocked"
 }
 Write-Host "leakguard: clean ($scope)"

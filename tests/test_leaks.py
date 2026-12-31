@@ -84,19 +84,20 @@ class RepositoryTest(unittest.TestCase):
     def configure(self, *setting):
         subprocess.run(["git", "config", "--file", self.config, *setting], check=True)
 
-    def run_git(self, *command):
+    def run_git(self, *command, text=""):
         return subprocess.run(
             ["git", *command],
             check=False,
             cwd=self.repository,
             env=self.env,
+            input=text,
             stdout=subprocess.PIPE,
             stderr=subprocess.STDOUT,
             encoding="utf-8",
         )
 
-    def git(self, *command):
-        run = self.run_git(*command)
+    def git(self, *command, text=""):
+        run = self.run_git(*command, text=text)
         self.assertEqual(run.returncode, 0, run.stdout)
         return run.stdout.strip()
 
@@ -264,7 +265,7 @@ class HookTests(RepositoryTest):
 
     def test_lets_clean_work_through(self):
         """The public handle holds two words of the user's name, and the shared file allows one false match. The names
-        look like an address or a profile path, and the message quotes the first line of a private key.
+        look like an address or a profile path.
         """
         with (self.hooks / "gitleaks.toml").open("a") as rules:
             rules.write(f"\n[[allowlists]]\nregexes = ['{TOKEN}']\n")
@@ -278,12 +279,7 @@ class HookTests(RepositoryTest):
                 "src/home/about/index.ts": "",
             }
         )
-        self.git(
-            "commit",
-            "-m",
-            f"Changed a file for {HANDLE}\n\nThe guide says why this line in a file is a leak, "
-            f"and what to do about it:\n{KEY_HEADER}",
-        )
+        self.git("commit", "-m", f"Changed a file for {HANDLE}")
         self.git("push", "origin", f"HEAD:refs/heads/{HANDLE.lower()}/notes")
         self.assertIn(f"refs/heads/{HANDLE.lower()}/notes", self.git("ls-remote", "origin"))
         # An old leak on the remote doesn't block a later push.
@@ -318,12 +314,6 @@ class HookTests(RepositoryTest):
         run = self.run_git("commit", "-m", "Changed a file")
         self.assert_refused(run, "profile-path in/a.txt:1", "credential in/a.txt:2")
 
-    def test_lets_a_long_list_of_clean_names_through(self):
-        """Gitleaks reads a long text in parts, and this length once cut the end of the text in two."""
-        names = [f"{number:0169}" for number in range(244)] + [f"{244:0179}"]
-        self.stage(dict.fromkeys(names, ""))
-        self.git("commit", "-m", "Added files")
-
     def test_scans_from_a_temp_folder_with_brackets_in_its_name(self):
         folder = self.temp / "my [temp]"
         folder.mkdir()
@@ -341,8 +331,7 @@ class HookTests(RepositoryTest):
         self.configure("--unset", "leakguard.denylist")
         self.assertIn("leakguard: denylist", self.run_git("commit", "-m", "Changed a file").stdout)
         self.configure("leakguard.denylist", str(self.temp / "denylist"))
-        # Gitleaks exits with 0 and doesn't report a credential when Git stops early, or when it can't open a file. It
-        # logs an error only for the first one.
+        # Gitleaks can exit with 0 after a scan that stopped early, with or without an error in its log.
         for script in ("exit 1", "git cat-file blob missing; '[]'; exit 0", "'[]'; exit 0"):
             self.break_gitleaks(script)
             self.assertIn("gitleaks did not finish", self.run_git("commit", "-m", "Changed a file").stdout)
@@ -416,8 +405,8 @@ class PullRequestTests(RepositoryTest):
             f"  - Commit <code>{third}</code>, line 3 of its message",
             "  - Line 3 of the description",
             "- ❌ **3 user profile paths**",
-            f"  - Commit <code>{first}</code>, <code>page.md:2</code>",
             f"  - Commit <code>{first}</code>, the name of file 1",
+            f"  - Commit <code>{first}</code>, <code>page.md:2</code>",
             "  - The title",
             "- ❌ **1 drive path**",
             f"  - Commit <code>{first}</code>, <code>file 3:1</code>",
@@ -440,6 +429,24 @@ class PullRequestTests(RepositoryTest):
         self.assert_lists(
             comment, "- **1 user profile path**", f"  - Commit <code>{old}</code>, <code>old.txt:1</code>"
         )
+
+    def test_hides_a_file_name_in_a_merge(self):
+        name = f"{EMAIL}.txt"
+        self.commit("Added a page", {name: "one\n"})
+        self.git("switch", "-qc", "other", "main")
+        self.commit("Added another page", {name: "two\n"})
+        self.git("switch", "-q", "feature")
+        self.assertNotEqual(self.run_git("merge", "-q", "other").returncode, 0)
+        merge = self.commit("Merged", {name: f"{TOKEN}\n"})
+        _, comment = self.check()
+        self.assertIn(f"  - Commit <code>{merge}</code>, <code>file 1:1</code>", comment)
+
+    def test_the_first_line_of_a_private_key_is_no_leak(self):
+        quote = f"The guide says why this line in a file is a leak, and what to do about it:\n{KEY_HEADER}"
+        self.commit(f"Added a page\n\n{quote}", {"page.md": f"one\n{KEY_HEADER}\n"})
+        self.commit(f"Changed the page\n\n{quote}", {"page.md": f"two\n{KEY_HEADER}\n"})
+        passes, comment = self.check(description=quote)
+        self.assertTrue(passes, comment)
 
     def test_only_dependabot_may_leak_on_its_branch(self):
         """A bump quotes release notes, which hold other people's addresses."""
@@ -541,10 +548,31 @@ class ScanTests(RepositoryTest):
             self.scan("main..feature"), [("profile-path", sha, "a.txt", 1), ("credential", sha, "key.txt", 1)]
         )
 
-    def test_text_that_looks_like_a_program_hides_no_credential(self):
-        """Gitleaks skips a file that starts with MZ, as a Windows program does."""
-        sha = self.commit(f"Added notes\n\n{TOKEN}", {"MZ.txt": "one\n"})
-        self.assertEqual(self.scan("main..feature"), [("credential", sha, "message", 3)])
+    def test_scans_a_long_message(self):
+        lines = range(3, 5003)
+        message = "Added notes\n\n" + f"({DOTTED_TOKEN})\n" * len(lines)
+        self.git("commit", "-qn", "--allow-empty", "-F", "-", text=message)
+        sha = self.git("rev-parse", "--short=7", "HEAD")
+        self.assertEqual(self.scan("main..feature"), [("credential", sha, "message", line) for line in lines])
+
+    def test_names_the_file_of_each_credential(self):
+        """Windows can't have most of these files on disk, so the test never writes them there."""
+        names = "back\\", "a\\b", 'quo"te', "\N{SNOWMAN} and a space", "tab\t", "aux.md", "dot.", "plain.txt"
+        blob = self.git("hash-object", "-w", "--stdin", text=f"{TOKEN}\n")
+        tree = self.git("mktree", "-z", text="".join(f"100644 blob {blob}\t{name}\0" for name in names))
+        commit = self.git("commit-tree", tree, "-m", "Added files")
+        self.assertCountEqual(
+            self.scan(commit), [("credential", commit[:7], name.replace("\t", "?"), 1) for name in names]
+        )
+
+    def test_scans_a_log_as_text(self):
+        self.commit("Added a log", {"log.txt": "one\n" * 5000})
+        sha = self.commit("Changed the log", {"log.txt": "one\n" * 5000 + f"\0 {TOKEN}\n"})
+        self.assertEqual(self.scan("main..feature"), [("credential", sha, "log.txt", 5001)])
+
+    def test_skips_a_credential_in_a_file_that_gitleaks_expects_to_be_safe(self):
+        self.commit("Added files", {"my site/package-lock.json": f"{TOKEN}\n", "logo.svg": f"{TOKEN}\n"})
+        self.assertEqual(self.scan("main..feature"), [])
 
     def test_finds_each_form_of_a_profile_path(self):
         users = "/Us" + "ers/someone"
@@ -575,9 +603,10 @@ class ScanTests(RepositoryTest):
             self.git("switch", "-qc", name, "main")
             self.commit(name, {f"{name}.txt": f"{name}\n"})
             tips += ["-p", name]
-        self.stage({"leak.txt": f"{PROFILE}\n"})
+        self.stage({"leak.txt": f"{PROFILE}\n{TOKEN}\n"})
         self.git("update-ref", "refs/heads/octopus", self.git("commit-tree", self.git("write-tree"), *tips, "-m", "m"))
-        self.assertIn("leak.txt", [place for _, _, place, _ in self.scan("main..octopus")])
+        leaks = [(rule, line) for rule, _, place, line in self.scan("main..octopus") if place == "leak.txt"]
+        self.assertCountEqual(leaks, [("profile-path", 1), ("credential", 2)])
 
 
 class CommentTests(unittest.TestCase):
