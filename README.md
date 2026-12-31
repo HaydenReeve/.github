@@ -10,13 +10,13 @@ These linters check the scripts, and each one also has a formatter:
 
 | Linter | Files | Settings |
 | --- | --- | --- |
-| [Ruff](https://docs.astral.sh/ruff/) 0.17.8 | `.py` and `.pyi` | The default rules, with a line length of 120. Every finding is an error. The check leaves out `EXE001` and `EXE002`, because Git on Windows doesn't record that a file can run. |
-| [Biome](https://biomejs.dev) 2.6.12 | `.js`, `.mjs`, `.cjs`, `.ts`, `.mts`, `.cts`, `.jsx`, and `.tsx` | The recommended rules. The formatter uses 2 spaces, single quotes, and a line width of 120. |
+| [Ruff](https://docs.astral.sh/ruff/) | `.py` and `.pyi` | The default rules, with a line length of 120. Every finding is an error. The check leaves out `EXE001` and `EXE002`, because Git on Windows doesn't record that a file can run. |
+| [Biome](https://biomejs.dev) | `.js`, `.mjs`, `.cjs`, `.ts`, `.mts`, `.cts`, `.jsx`, and `.tsx` | The recommended rules. The formatter uses 2 spaces, single quotes, and a line width of 120. |
 | [PSScriptAnalyzer](https://github.com/PowerShell/PSScriptAnalyzer) 1.25.0 | `.ps1`, `.psm1`, and `.psd1` | The default rules without `PSAvoidUsingWriteHost`, because a script can print for a person, and without `PSUseBOMForUnicodeEncodedFile`, because PowerShell 7 reads UTF-8 without a mark. |
 
 A linter runs only when a pull request changes one of its files, a workflow, or a file in `.github/actions/`. It then reads every file of its language. A script is untidy when its formatter would change it.
 
-For C#, the check builds the solution, then runs two JetBrains tools: `jb inspectcode` finds code problems, and `jb cleanupcode` cleans up the code. It checks the pull request first, then the base branch. Both sides use the rules in `actions/code-quality/rules/`, so an update to the rules never blocks a pull request.
+For C#, the check builds the solution, then runs two JetBrains tools: `jb inspectcode` finds code problems, and `jb cleanupcode` cleans up the code. It checks the pull request and the base branch in parallel. Both sides use the rules in `actions/code-quality/rules/`, so an update to the rules never blocks a pull request.
 
 The tools don't read a project that the solution leaves out, and they don't report a rule that the code silences. The check fails for each project outside the solution, and for each new suppression without a written reason. A suppression is code that silences a rule, such as `#pragma warning disable`, `NoWarn`, `noqa`, or `biome-ignore`.
 
@@ -50,7 +50,29 @@ These C# rules block a new finding in every project that doesn't already silence
 | A base branch with no solution file | Every C# finding is new |
 | A pull request that changes no .NET file, script, workflow, or file in `.github/actions/` | Passes, with no comment |
 
-Each run posts one comment, and later runs update it. A pull request from a fork has its report in the job summary, because GitHub gives it a read-only token.
+Each run posts one comment, and later runs update it. A pull request from a fork has its report in the job summary, because GitHub gives it a read-only token. A check that can't start fails without a comment, and the job log says why.
+
+### Check your work before you push
+
+GitHub runs `src/check.sh`, and the same command finds the same faults on your computer. Clone this repository beside your own, then run the command in your own repository:
+
+```sh
+bash ../.github/src/check.sh
+```
+
+It reads your branch as the one commit that a squash merge would make, along with the files that you haven't committed. It compares that commit with the one where your branch left `origin/HEAD`, and prints only what is new.
+
+| Exit code | Meaning |
+| --- | --- |
+| 0 | Nothing new needs a fix |
+| 3 | Something new does, such as a fault or a suppression without a reason |
+| Any other | The check itself broke, such as after a failed download. The output has the log of each tool. |
+
+- It needs Git, [uv](https://docs.astral.sh/uv/), and a clone with a main branch on GitHub. It also needs [Node.js](https://nodejs.org) for JavaScript, PowerShell 7 for PowerShell, and the .NET 10 SDK for a solution. On Windows, run it in Git Bash.
+- It checks the first solution file at the root of the repository. To choose another one, set `SOLUTION` to its name. An empty value leaves out the .NET tools.
+- It works in a temporary folder, and removes it at the end. Your own files stay as they are.
+- Checks of one working copy take turns, and the same work gives the last result again.
+- It never installs a Slay the Spire 2 mod into the game, because it clears `STS2_GAME_DIR`.
 
 ### Tidy a file
 
@@ -69,7 +91,7 @@ Copy these files from [`sts2-ludicrous-speed`](https://github.com/HaydenReeve/st
 - `.github/workflows/code_quality.yml` runs that action on each pull request.
 - `.github/dependabot.yml` and `.github/workflows/merge_shared_updates.yml` update the version. After you merge these files, add `Code quality` to the repository's `required_checks` in `rulesets/repositories.json`, and [apply the rules](#apply-the-rules). That also turns on auto-merge, and GitHub then merges an update only after the check passes.
 
-The linters don't need more setup.
+The action installs the linters.
 
 For C#, copy the three files in `actions/code-quality/rules/` into your repository, as `.editorconfig`, `Example.sln.DotSettings`, and `.config/dotnet-tools.json`. Replace `Example.sln` with the name of your solution file. Rider and the cleanup commands in the comment read these copies. The check itself uses the shared files.
 
@@ -81,6 +103,7 @@ The check turns on the .NET analysers and the XML comment rules itself. To see t
 
 The check can miss some problems, and it can block a pull request that you expect to pass.
 
+- On your computer, the check uses the rules and the tools of your own copy of this repository. It can give another result on GitHub, where your repository names the version.
 - The check pairs findings by file, rule, and flagged text, and it ignores line numbers. The flagged text is the code that the tool points at. A pull request can fix one finding and add another with the same rule and text in the same file. The check reads that as a moved line and passes it.
 - When a pull request edits the flagged text of an old finding, the finding counts as new.
 - A finding that moves to another file counts as new, unless Git reads the move as a rename of the whole file.
@@ -438,11 +461,13 @@ Put an identifier in backticks to exempt it, such as `` `color` ``. That works i
 
 Write each test as [Write a test](#write-a-test) describes.
 
-Run the tests from the repository root, in Git Bash on Windows. They need Git 2.41 or later, [gitleaks](https://github.com/gitleaks/gitleaks), PowerShell 7, Python 3.11 or later, and the .NET 10 SDK. They also need the versions of Ruff, Biome, and PSScriptAnalyzer that [Code quality](#code-quality) lists, with `ruff` and `biome` on the path. A missing tool fails a test.
+Run the tests from the repository root, in Git Bash on Windows. They need Git 2.41 or later, [gitleaks](https://github.com/gitleaks/gitleaks), PowerShell 7, [uv](https://docs.astral.sh/uv/), Node.js, and the .NET 10 SDK. A missing tool fails a test.
 
 ```sh
-python -m unittest discover -s tests
+uv run python -m unittest discover -s tests
 ```
+
+Dependabot updates Ruff and Biome in `pyproject.toml`, `package.json`, and their lock files, which hold the fingerprint of each download. It doesn't update PSScriptAnalyzer. Change that version in `src/checks.py` and in this README, and its fingerprint in `src/linters.py`.
 
 `test_real_tools.py` takes a few minutes, because it builds a small solution and runs the JetBrains tools on it. For a quick run while you work, add `-p test_checks.py`.
 
@@ -467,7 +492,7 @@ These folders contain the shared checks, the rules they apply, and the tests.
 - `actions/leak-guard/` holds the action that runs the leak guard on a pull request.
 - `actions/prose-quality/` holds the action that runs Vale on a pull request or an issue.
 - `rulesets/` holds the rules for every repository, and `src/rulesets.py` reports and applies them.
-- `src/` also holds a Python module for each check, which applies its gate and writes its comment. `src/linters.py` downloads and runs the linters.
+- `src/` also holds a Python module for each check, which applies its gate and writes its comment. `src/check.sh` runs the code quality check, and `src/linters.py` runs its linters.
 - `tests/` holds the tests of the checks. `tests/comments/` holds the comments they expect, and `tests/recorded/` holds real output from the .NET tools.
 - `vale/House/` holds the Vale package. Its folder and the released zip are both named `House`.
 - `vale/tests/` holds the tests of the package.

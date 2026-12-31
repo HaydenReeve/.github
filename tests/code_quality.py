@@ -2,17 +2,16 @@
 
 from pull_request import PullRequest
 
-SCOPE, LINT, INSPECT_HEAD, INSPECT_BASE, REPORT = (
-    "Find the changed files",
-    "Lint",
-    "Inspect the pull request",
-    "Inspect the base commit",
-    "Report",
-)
+CHECK, REPORT = "Check", "Report"
+# The exit code when the change has something to fix. Code 1 says that the check itself broke.
+TO_FIX = 3
 
 
 def pull_request(folder, solution="App.sln", tools=None):
-    return PullRequest(folder, "code-quality", tools, SOLUTION=solution)
+    pull = PullRequest(folder, "code-quality", tools, SOLUTION=solution, BASE="HEAD^1")
+    # The last part of the Check step, for a test that writes the results of the tools itself.
+    pull.steps[REPORT] = 'python3 "$GITHUB_ACTION_PATH/../../src/checks.py"'
+    return pull
 
 
 # ---- The seeded pull request ----------------------------------------------------------------------------------------

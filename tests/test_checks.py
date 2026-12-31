@@ -10,7 +10,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from code_quality import BASE, BROKEN, CLEAN, FAULTY, INSPECT_BASE, INSPECT_HEAD, LINT, REPORT, SCOPE, pull_request
+from code_quality import BASE, BROKEN, CHECK, CLEAN, FAULTY, REPORT, TO_FIX, pull_request
 from pull_request import ROOT, expected
 
 EMPTY = '{"runs": [{"results": []}]}'
@@ -59,7 +59,7 @@ NO_RESULT = (
 
 
 class ReportTests(unittest.TestCase):
-    """Runs the action's Report step on results that a test writes."""
+    """Runs the report on results that a test writes."""
 
     maxDiff = None
 
@@ -121,7 +121,7 @@ class CommentTests(ReportTests):
         )
         (self.pull.out / "checks").write_text(".github/workflows/code_quality.yml\0")
         (self.pull.out / "head" / "outside").write_text("src/Outside/Outside.csproj\n")
-        self.check("fails", 1)
+        self.check("fails", TO_FIX)
 
     def test_old_faults_fixed(self):
         self.recorded("base", "faulty", FAULTY)
@@ -131,7 +131,7 @@ class CommentTests(ReportTests):
     def test_a_build_that_fails(self):
         self.recorded("base", "base", BASE)
         self.recorded("head", "broken", {**BASE, "src/App/Broken.cs": BROKEN})
-        self.check("broken", 1)
+        self.check("broken", TO_FIX)
 
     def test_a_repair_of_a_base_branch_that_does_not_compile(self):
         self.recorded("base", "broken", {**BASE, "src/App/Broken.cs": BROKEN})
@@ -178,7 +178,7 @@ class CommentTests(ReportTests):
             (self.pull.out / name).write_text(
                 "".join("$" * 200 + f"{number}/A.csproj{separator}" for number in range(30))
             )
-        self.assertEqual(self.report(), 1)
+        self.assertEqual(self.report(), TO_FIX)
         self.assertIn("20 more in the job log", self.pull.comment)
         self.assertLess(len(self.pull.comment), 65_536)
 
@@ -192,7 +192,7 @@ class CommentTests(ReportTests):
                 for path in ("/sdk/8/X.targets", "/sdk/9/X.targets", "A.cs", "src/A.cs", "src/B.cs")
             ),
         )
-        self.assertEqual(self.report(), 1)
+        self.assertEqual(self.report(), TO_FIX)
         # The first two aren't in the repository, so they have no link.
         self.assertEqual(
             re.findall(r"- \[?<code>(.*?)</code>", self.pull.comment),
@@ -203,7 +203,7 @@ class CommentTests(ReportTests):
         """A code snippet could otherwise mention a stranger or break the layout."""
         self.write("base", {})
         self.write("head", {}, "x` @someone $a$.cs(1,1): warning X1: List<int> by @someone in #12\n")
-        self.assertEqual(self.report(), 1)
+        self.assertEqual(self.report(), TO_FIX)
         self.assertIn("List&lt;int&gt; by @<!-- -->someone in #<!-- -->12", self.pull.comment)
         self.assertIn(r"[<code>x\` @<!-- -->someone <span>$</span>a<span>$</span>.cs:1</code>](", self.pull.comment)
 
@@ -344,13 +344,13 @@ class GateTests(ReportTests):
                 comment = self.pull.comment
                 results = comment.split("### Details")[0]
                 self.assertEqual(comment.split("\n")[0][5:], f"Code quality {title}")
-                self.assertEqual(code, int("fails" in title))
+                self.assertEqual(code, TO_FIX if "fails" in title else 0)
                 self.assertEqual(re.findall(r"^  - \[<code>(.*?)</code>", results, re.MULTILINE), listed)
 
     def test_a_swap_says_that_the_fix_does_not_count(self):
         self.write_faults("base", {"A.cs": SAME})
         self.write_faults("head", {"A.cs": SAME.replace("X1", "X2")})
-        self.assertEqual(self.report(), 1)
+        self.assertEqual(self.report(), TO_FIX)
         self.assertIn(
             "adds 1 finding and clears 1. A cleared finding doesn't make up for a new one.", self.pull.comment
         )
@@ -365,10 +365,10 @@ class GateTests(ReportTests):
             ("a new version", known % "12.0.1", known % "13.0.0-beta.2", 0),
             ("a new version in a warning with no rule", old % "1.0.0", old % "1.0.1", 0),
             ("a new version in the path of a package", inside % ("9.0.0", "9.0.0"), inside % ("9.0.1", "9.0.1"), 0),
-            ("another package", known % "12.0.1", known.replace("A.Json", "B.Json") % "12.0.1", 1),
-            ("a second version", known % "12.0.1", known % "9.0.1" + known % "12.0.1", 1),
-            ("another framework", framework % "net6.0", framework % "net5.0", 1),
-            ("a package with a number in its name", name % "A.Shell.14.0", name % "A.Shell.15.0", 1),
+            ("another package", known % "12.0.1", known.replace("A.Json", "B.Json") % "12.0.1", TO_FIX),
+            ("a second version", known % "12.0.1", known % "9.0.1" + known % "12.0.1", TO_FIX),
+            ("another framework", framework % "net6.0", framework % "net5.0", TO_FIX),
+            ("a package with a number in its name", name % "A.Shell.14.0", name % "A.Shell.15.0", TO_FIX),
         ):
             with self.subTest(title):
                 self.write("base", {}, before)
@@ -430,7 +430,7 @@ class GateTests(ReportTests):
                 b"--- a/D.cs  x\rdiff --git a/D.cs b/D.cs\n+++ b/D.cs\n"
             ),
         )
-        self.assertEqual(self.report(), 1)
+        self.assertEqual(self.report(), TO_FIX)
         found = re.findall(r"^  - \[?<code>(.*?)</code>(?:]\(.*?\))? (.*)", self.pull.comment, re.MULTILINE)
         self.assertEqual(
             found,
@@ -483,7 +483,7 @@ esac; done
     def check(self, base, head):
         """Gives the exit code, the log, and the comment."""
         pull = self.open(base, head)
-        return *pull.run(SCOPE, INSPECT_HEAD, INSPECT_BASE, REPORT), pull.comment
+        return *pull.run(CHECK), pull.comment
 
     def test_only_a_file_that_becomes_untidy_is_new(self):
         tidy, untidy, new_mess = self.TIDY, self.UNTIDY, self.NEW_MESS
@@ -513,7 +513,7 @@ esac; done
                 "New Name.cs": renamed["new"],
             },
         )
-        self.assertEqual(code, 1)
+        self.assertEqual(code, TO_FIX)
         new = re.findall(r"^new warning: (.+?): Untidy file", log, re.MULTILINE)
         self.assertEqual(new, ["Added.cs:5", "Mess.cs:5"])
         self.assertIn("**2 newly untidy files**", comment)
@@ -524,7 +524,7 @@ esac; done
             {"A.sln": None, "Old.sln": "", "A.cs": self.TIDY, "B.cs": self.UNTIDY},
             {"A.cs": self.UNTIDY, "B.cs": self.UNTIDY},
         )
-        self.assertEqual(code, 1)
+        self.assertEqual(code, TO_FIX)
         self.assertIn("**1 newly untidy file**", comment)
 
     def test_a_base_branch_that_cannot_build_lets_a_repair_through(self):
@@ -537,12 +537,12 @@ esac; done
 
     def test_a_pull_request_that_rules_out_the_sdk_fails(self):
         code, _, comment = self.check({"A.cs": self.TIDY}, {"A.cs": self.TIDY, "global.json": "{}"})
-        self.assertEqual(code, 1)
+        self.assertEqual(code, TO_FIX)
         self.assertIn("No installed .NET SDK meets the version in global.json.", comment)
 
     def test_every_finding_is_new_when_the_base_has_no_solution(self):
         code, _, comment = self.check({"A.sln": None, "README.md": ""}, {"A.cs": self.UNTIDY})
-        self.assertEqual(code, 1)
+        self.assertEqual(code, TO_FIX)
         self.assertIn("**1 newly untidy file**", comment)
 
     def test_nothing_blocks_when_the_base_has_its_solution_in_a_folder(self):
@@ -554,15 +554,16 @@ esac; done
         inside = {"A.sln": "Project(s)\r\n----------\r\nsrc\\A B\\A.csproj\r\n", "src/A B/A.csproj": ""}
         self.assertEqual(self.check({}, inside)[0], 0)
         code, _, comment = self.check(inside, {**inside, "tests/T.csproj": ""})
-        self.assertEqual(code, 1)
+        self.assertEqual(code, TO_FIX)
         self.assertIn("**1 project outside the solution**\n  - [<code>T.csproj</code>]", comment)
 
     def test_only_a_change_that_the_check_covers_runs_the_tools(self):
-        for path, run in (("README.md", "false"), ("src/A.CS", "true"), (".github/workflows/a.yml", "true")):
+        for path, runs in (("README.md", False), ("src/A.CS", True), (".github/workflows/a.yml", True)):
             with self.subTest(path):
                 pull = self.open({path: ""}, {path: "Words.\n"})
-                pull.run(SCOPE)
-                self.assertEqual(pull.output.read_text(), f"run={run}\ndotnet={run}\n")
+                self.assertEqual(pull.run(CHECK)[0], 0)
+                # The next step posts the comment that this names, or removes an older one.
+                self.assertEqual(pull.output.exists(), runs)
 
     def test_a_solution_and_scripts_share_one_comment(self):
         fault, tidy = "import os\n", "import os\n\nos.getcwd()\n"
@@ -571,21 +572,21 @@ esac; done
                 "a fault in each",
                 {"A.cs": self.TIDY, "a.py": tidy},
                 {"A.cs": self.UNTIDY, "a.py": fault},
-                1,
+                TO_FIX,
                 ["- ❌ **1 newly untidy file**", "- ❌ **1 new Ruff error**"],
             ),
             (
                 "a base branch that doesn't build",
                 {"Broken.cs": "", "A.cs": self.UNTIDY, "old.py": fault},
                 {"A.cs": self.UNTIDY, "old.py": fault, "a.py": fault},
-                1,
+                TO_FIX,
                 ["- ⚠️ **1 untidy file**", "- ❌ **1 new Ruff error**"],
             ),
             (
                 "a pull request that doesn't build",
                 {"old.py": fault},
                 {"Broken.cs": "", "old.py": fault, "a.py": fault},
-                1,
+                TO_FIX,
                 ["- ❌ **1 build error**", "- ❌ **1 new Ruff error**"],
             ),
             (
@@ -598,7 +599,7 @@ esac; done
         ):
             with self.subTest(name):
                 pull = self.open(base, head)
-                result, log = pull.run(SCOPE, LINT, INSPECT_HEAD, INSPECT_BASE, REPORT)
+                result, log = pull.run(CHECK)
                 self.assertEqual(re.findall(r"^- .*\*\*$", pull.comment, re.MULTILINE), listed, log)
                 self.assertEqual(result, code)
                 self.assertIn("Checked A.sln, Python at", pull.comment)
@@ -707,7 +708,7 @@ esac; done
             {**projects, **{path: base for path, (base, _, _) in cases.items()}, "Old.cs": f"{self.TIDY}{pragma}\n"},
             {**projects, **{path: head for path, (_, head, _) in cases.items()}, "New.cs": f"{self.TIDY}{pragma}\n"},
         )
-        self.assertEqual(code, 1)
+        self.assertEqual(code, TO_FIX)
         found = {
             path: state
             for state, path in re.findall(r"^new suppression (with(?:out)? a reason): (.+?):\d", log, re.MULTILINE)

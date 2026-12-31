@@ -4,7 +4,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from code_quality import LINT, REPORT, SCOPE, pull_request
+from code_quality import CHECK, REPORT, TO_FIX, pull_request
 from pull_request import expected
 
 # Each file has an old fault, and is already untidy.
@@ -67,9 +67,9 @@ class LinterTests(unittest.TestCase):
 
     def test_new_faults_block_in_each_language(self):
         pull = self.open({**OLD, **TIDY}, {**OLD, **UNTIDY, **FAULTS, **SETTINGS})
-        code, log = pull.run(SCOPE, LINT, REPORT)
+        code, log = pull.run(CHECK)
         self.assertEqual(pull.comment, expected("scripts_fail"), log)
-        self.assertEqual(code, 1)
+        self.assertEqual(code, TO_FIX)
 
     def test_old_faults_and_explained_suppressions_pass(self):
         # A formatter can't read the first three files, and PowerShell's stops at mixed line endings.
@@ -91,7 +91,7 @@ class LinterTests(unittest.TestCase):
                 "kept.py": f"from sys import argv, path  {SILENCE}F401\n",
             },
         )
-        code, log = pull.run(SCOPE, LINT, REPORT)
+        code, log = pull.run(CHECK)
         self.assertIn("## ✅ Code quality passes: nothing new to fix\n", pull.comment, log)
         self.assertIn("**4 new suppressions with a reason**", pull.comment)
         self.assertEqual(code, 0)
@@ -108,7 +108,7 @@ class LinterTests(unittest.TestCase):
 
     def test_a_linter_that_crashes_fails_the_check(self):
         pull = self.open({"a.js": ""}, TIDY, BIOME_CONFIG_PATH="missing")
-        code, log = pull.run(SCOPE, LINT, REPORT)
+        code, log = pull.run(CHECK)
         self.assertIn("[![Biome: did not finish]", pull.comment, log)
         self.assertEqual(code, 1)
 
@@ -121,9 +121,9 @@ class LinterTests(unittest.TestCase):
         ):
             with self.subTest(tools):
                 pull = self.open({"b.md": "", **base}, {"b.md": "", **head})
-                pull.run(SCOPE)
-                self.assertEqual((pull.out / "tools").read_text(), f"{tools}\n")
-                self.assertEqual(pull.output.read_text(), f"run={str(bool(tools)).lower()}\ndotnet=false\n")
+                pull.run(CHECK)
+                found = pull.out / "tools"
+                self.assertEqual(found.read_text() if found.exists() else "\n", f"{tools}\n")
 
 
 if __name__ == "__main__":

@@ -9,62 +9,14 @@ inputs:
 runs:
   using: composite
   steps:
-    ## A pull request's merge commit has the base branch as its first parent. The two then differ only by the pull
-    ## request's own changes.
-    - name: Find the changed files
-      id: scope
-      shell: bash
-      env:
-        SOLUTION: ${{ inputs.solution }}
-      run: |
-        if ! git rev-parse --verify --quiet 'HEAD^2' > /dev/null; then
-          echo "::error::Check out the pull request's merge commit with 'fetch-depth: 2'."
-          exit 1
-        fi
-        mkdir -p "$RUNNER_TEMP/code-quality"
-        git diff --name-status --find-renames --diff-filter=R -z 'HEAD^1' HEAD > "$RUNNER_TEMP/code-quality/renames"
-        ## The report lists what these changes silence, and an unchanged line can give the reason. `--text` reads a file
-        ## that `.gitattributes` calls binary.
-        git -c core.quotePath=false diff --find-renames --text --unified=20 'HEAD^1' HEAD \
-          > "$RUNNER_TEMP/code-quality/changes.diff"
-        git diff --name-only --no-renames -z 'HEAD^1' HEAD -- .github/workflows .github/actions \
-          > "$RUNNER_TEMP/code-quality/checks"
-        tools="$(python3 "$GITHUB_ACTION_PATH/../../src/linters.py" scope)"
-        ## These files can change a .NET result. A `*` also matches folders.
-        covers=('*.cs' '*.csproj' '*.csproj.user' '*.sln' '*.slnx' '*.props' '*.targets' '*.resx' '*.editorconfig'
-          '*.globalconfig' '*.dotsettings' '*.ruleset' '*.rsp' '*packages.lock.json' '*global.json' '*nuget.config'
-          '*dotnet-tools.json' '.github/workflows/*' '.github/actions/*')
-        dotnet=false
-        if [ -n "$SOLUTION" ] &&
-          ! git --icase-pathspecs diff --quiet --no-renames 'HEAD^1' HEAD -- "${covers[@]}"; then
-          dotnet=true
-          tools="compiler inspection cleanup $tools"
-        fi
-        run=true
-        if [ -z "$tools" ]; then
-          echo "The pull request changes no file this check covers."
-          run=false
-        fi
-        ## The report fails the check when a tool in this list leaves no result.
-        echo "$tools" > "$RUNNER_TEMP/code-quality/tools"
-        printf '%s\n' "run=$run" "dotnet=$dotnet" >> "$GITHUB_OUTPUT"
-
-    - name: Install the linters
-      if: steps.scope.outputs.run == 'true'
-      continue-on-error: true
-      shell: bash
-      run: python3 "$GITHUB_ACTION_PATH/../../src/linters.py" install
-
-    ## Runs each linter on both sides. The Report step decides the result.
-    - name: Lint
-      if: steps.scope.outputs.run == 'true'
-      continue-on-error: true
-      shell: bash
-      run: python3 "$GITHUB_ACTION_PATH/../../src/linters.py" lint
+    - name: Set up uv
+      uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+      with:
+        enable-cache: false
 
     ## The JetBrains tools run on the .NET 10 runtime, and this SDK also builds projects for older versions of .NET.
     - name: Set up .NET
-      if: steps.scope.outputs.dotnet == 'true'
+      if: inputs.solution != ''
       uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
       with:
         dotnet-version: 10.0.x
@@ -72,45 +24,36 @@ runs:
     ## The setup step tells GitHub to show every compiler warning on the run's page, old ones included. The report
     ## already lists the new ones apart from the old.
     - name: Keep old warnings off the run's page
-      if: steps.scope.outputs.dotnet == 'true'
+      if: inputs.solution != ''
       shell: bash
       run: echo "::remove-matcher owner=csc::"
 
-    ## A failed side doesn't stop the job, because the Report step decides the result.
-    - name: Inspect the pull request
-      if: steps.scope.outputs.dotnet == 'true'
-      continue-on-error: true
+    ## A pull request's merge commit has the base branch as its first parent. The two then differ only by the pull
+    ## request's own changes.
+    - name: Check
+      id: check
       shell: bash
       env:
         SOLUTION: ${{ inputs.solution }}
-      run: bash "$GITHUB_ACTION_PATH/inspect.sh" head HEAD
-
-    ## Goes second, so it can use the packages that the pull request's side downloaded. A failed download here fails the
-    ## check, because the report then can't tell which findings are new.
-    - name: Inspect the base commit
-      if: steps.scope.outputs.dotnet == 'true'
-      continue-on-error: true
-      shell: bash
-      env:
-        SOLUTION: ${{ inputs.solution }}
-      run: bash "$GITHUB_ACTION_PATH/inspect.sh" base 'HEAD^1'
-
-    ## Applies the gate. It runs after any failed step too, so the comment never shows an older result.
-    - name: Report
-      if: ${{ !cancelled() && steps.scope.outputs.run != 'false' }}
-      shell: bash
-      env:
-        SOLUTION: ${{ inputs.solution }}
-      run: python3 "$GITHUB_ACTION_PATH/../../src/checks.py"
+        BASE: HEAD^1
+      run: |
+        if ! git rev-parse --verify --quiet 'HEAD^2' > /dev/null; then
+          echo "::error::Check out the pull request's merge commit with 'fetch-depth: 2'."
+          exit 1
+        fi
+        code=0
+        bash "$GITHUB_ACTION_PATH/../../src/check.sh" || code=$?
+        comment="$RUNNER_TEMP/code-quality/comment.md"
+        if [ -f "$comment" ]; then echo "comment=$comment" >> "$GITHUB_OUTPUT"; fi
+        exit "$code"
 
     ## GitHub gives a pull request from a fork a read-only token. Its report appears only in the job summary.
-    ## With nothing to check, this removes the comment that an earlier push left. It then has no report to read, and a
-    ## path to a missing file would show a warning on the run's page.
+    ## With nothing to check, this removes the comment that an earlier push left.
     - name: Comment
       if: ${{ !cancelled() && github.event.pull_request.head.repo.full_name == github.repository }}
       continue-on-error: true
       uses: marocchino/sticky-pull-request-comment@c3e6139e1aa911ef0265c0fbefdcf036f68acdfe # v4.0.2
       with:
         header: code-quality
-        path: ${{ steps.scope.outputs.run != 'false' && format('{0}/code-quality/comment.md', runner.temp) || '' }}
-        delete: ${{ steps.scope.outputs.run == 'false' }}
+        path: ${{ steps.check.outputs.comment }}
+        delete: ${{ steps.check.outputs.comment == '' }}

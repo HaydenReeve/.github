@@ -7,6 +7,9 @@
 ## an error with the code `setup` as a mistake in the repository.
 set -euo pipefail
 
+## A mod for Slay the Spire 2 installs itself into the game that this names, and a check must leave the game alone.
+unset STS2_GAME_DIR
+
 side=$1
 commit=$2
 action="$(dirname "$0")"
