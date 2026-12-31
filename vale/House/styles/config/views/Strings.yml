@@ -1,0 +1,6 @@
+# Reads each string in a JSON file as Markdown, at any depth, and skips the keys. Without `type: md`, a rule that works on
+# sentences finds nothing.
+engine: dasel
+scopes:
+  - expr: 'search(typeOf($this) == "string")'
+    type: md
