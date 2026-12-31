@@ -276,7 +276,8 @@ The rules can't stop everything, and the command reports only what it reads.
 - A pull request runs its own copy of the workflows. It can edit the job behind a required check so that the job always passes, and only the diff shows it.
 - The command doesn't read workflows. A new test job can't block a pull request until you list its check in `repositories.json` and apply the rules.
 - An admin can still change a ruleset or turn it off. The report shows that only when somebody runs it.
-- GitHub accepts a tag such as `v1.2.3.4`, because its patterns can't match a version exactly. It can't tell which repositories need the form without a `v`, and accepts both everywhere.
+- GitHub accepts a tag such as `v1.2.3.4` or `2026.12.31`, because its patterns can't match a version exactly. Nobody can move or delete that tag afterwards.
+- Every repository accepts a tag without a `v`, though only an Obsidian plugin needs one. In this repository, such a tag doesn't publish a release, but Dependabot may still offer it to the other repositories.
 - Without Tested Tags, a version tag can go on a commit whose tests fail.
 - Tested Tags reads the results on the commit, and doesn't check that the commit is on `main`.
 - The command reports a ruleset that `rules.json` doesn't have, and never deletes it.

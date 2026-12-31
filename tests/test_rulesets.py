@@ -328,7 +328,9 @@ class RulesetTests(unittest.TestCase):
         self.assertIn("Tested Tags: the whole ruleset is missing", self.run_script()[1])
         self.assertEqual(self.run_script("--apply")[0], 0)
         tested = self.ruleset("Tested Tags")
-        self.assertEqual((tested["target"], tested["conditions"]["ref_name"]["include"]), ("tag", VERSIONS))
+        names = tested["conditions"]["ref_name"]
+        self.assertEqual((tested["target"], names["exclude"]), ("tag", []))
+        self.assertCountEqual(names["include"], VERSIONS)
         self.assertEqual((tested["enforcement"], tested["bypass_actors"]), ("active", []))
         self.assertCountEqual(self.required("Main"), ["Leak guard", "Unit tests", "Prose quality"])
         self.assertEqual(self.required("Tested Tags"), ["Unit tests"])
