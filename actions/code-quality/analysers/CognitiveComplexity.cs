@@ -54,7 +54,7 @@ public sealed class CognitiveComplexity : DiagnosticAnalyzer
                 {
                     IFieldSymbol field => field.DeclaringSyntaxReferences[0].GetSyntax(),
                     IPropertySymbol => ((PropertyDeclarationSyntax)found.CodeBlock).Initializer!,
-                    _ => found.CodeBlock
+                    _ => found.CodeBlock,
                 };
                 List<SyntaxNode> nodes = code.DescendantNodes(node => node == code || IsRead(node)).ToList();
                 IEnumerable<ISymbol> inside = nodes
