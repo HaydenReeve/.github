@@ -376,7 +376,7 @@ Some text that breaks a rule can still pass, and some old text can block.
 
 `vale/House` is a [Vale](https://vale.sh) package that checks Markdown and code comments.
 
-It reads comments in `.cpp`, `.cs`, `.css`, `.h`, `.js`, `.lua`, `.mjs`, `.py`, `.ts`, and `.tsx` files. Its own `House` style checks Australian spelling, banned words, vague verbs, clauses such as "nobody asked for", slashes, em dashes, and footers that say Claude wrote the text. The package also switches on rules from 12 public packages, and runs [Plainsong](https://github.com/HaydenReeve/vale-plainsong) on Markdown.
+It reads comments in `.cpp`, `.cs`, `.css`, `.h`, `.js`, `.lua`, `.mjs`, `.py`, `.ts`, and `.tsx` files. Its own `House` style checks Australian spelling, banned words, vague verbs, clauses such as "nobody asked for", slashes, em dashes, footers that say Claude wrote the text, and links to a Claude Code session outside a line that starts with `Claude-Session:`. The package also switches on rules from 12 public packages, and runs [Plainsong](https://github.com/HaydenReeve/vale-plainsong) on Markdown.
 
 | Level | What to do |
 | --- | --- |
