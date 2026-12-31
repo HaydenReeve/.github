@@ -15,6 +15,5 @@
   <!-- Only the build sets this path. Inspection would otherwise report each finding a second time. -->
   <ItemGroup Condition="'$(Analysers)' != ''">
     <Analyzer Include="$(Analysers)" />
-    <AdditionalFiles Include="$(MSBuildThisFileDirectory)rules/CodeMetricsConfig.txt" />
   </ItemGroup>
 </Project>

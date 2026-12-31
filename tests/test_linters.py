@@ -66,7 +66,7 @@ def nested(name, score):
         f"export const {name} = (a: number) => {{\n{script}\n{'if (a > 0) a += 1;' * after}\n  return a;\n}};\n"
     )
     return {
-        f"{name}.py": f"def {name}(a):\n{python}{'    if a > 0:{0}        a += 1{0}'.format(chr(10)) * after}    return a\n",
+        f"{name}.py": f"@cached\ndef {name}(a):\n{python}{'    a += a > 0 and a < 9\n' * after}    return a\n",
         f"{name}.ts": typescript,
         f"{name}.js": typescript.replace(": number", ""),
     }
@@ -134,15 +134,18 @@ class LinterTests(unittest.TestCase):
 
     def test_only_a_new_function_over_the_complexity_limit_blocks(self):
         old = nested("old", 16)
-        pull = self.open(old, {**nested("old", 17), **nested("fits", 15), **nested("tangled", 16)})
+        # Another function takes the place of an old one, under the same decorator.
+        old["renamed.py"] = nested("old", 16)["old.py"]
+        renamed = {"renamed.py": nested("renamed", 16)["renamed.py"]}
+        pull = self.open(old, {**nested("old", 17), **nested("fits", 15), **nested("tangled", 16), **renamed})
         code, log = pull.run(CHECK)
         self.assertEqual(code, TO_FIX)
         found = re.findall(r"^new \w+: (\S+):1: .* (?:CC001|\S+Complexity)$", log, re.MULTILINE)
-        self.assertEqual(sorted(found), ["tangled.js", "tangled.py", "tangled.ts"], log)
+        self.assertEqual(sorted(found), ["renamed.py", "tangled.js", "tangled.py", "tangled.ts"], log)
 
         reason = "complexipy: " + "ignore"
         silenced = {
-            "tangled.py": nested("tangled", 16)["tangled.py"].replace(":\n", f":  # {reason} the game sets it\n", 1)
+            "tangled.py": nested("tangled", 16)["tangled.py"].replace("\n", f"  # {reason} the game sets it\n", 1)
         }
         pull = self.open(old, {**old, **silenced})
         _, log = pull.run(CHECK)

@@ -32,7 +32,7 @@ dotnet_diagnostic.cs1591.severity = warning
 # HR0002: cognitive complexity
 dotnet_code_quality.HR0002.limit = 15
 
-# CA1502: cyclomatic complexity, with its limit in CodeMetricsConfig.txt
+# CA1502: cyclomatic complexity, with the default limit of 25
 dotnet_diagnostic.CA1502.severity = warning
 
 # IDE0058 and IDE0059: a result or a value that nothing uses. A discard, `_ =`, says that it was meant. A severity after

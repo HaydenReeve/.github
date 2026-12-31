@@ -69,8 +69,10 @@ BLOCKING = ("error", "warning")
 LEVELS = (*BLOCKING, "suggestion")
 
 RED, GREEN, GREY = "cf222e", "1a7f37", "6e7781"
-# These rules point at a part of a function that is in many others, such as an arrow. Its whole first line names it.
-WHOLE_LINE = ("lint/complexity/noExcessiveCognitiveComplexity", "CC001")
+# This rule points at a part of a function that is in many others, such as an arrow. Its whole first line names it.
+SCRIPT_COMPLEXITY = "lint/complexity/noExcessiveCognitiveComplexity"
+# This rule points at a function's decorator when it has one. Its message names the function.
+PYTHON_COMPLEXITY = "CC001"
 # These keep the comment short and within GitHub's 65,536-character limit. The job log lists every finding.
 LIST_LIMIT = 10
 MESSAGE_LIMIT = 500
@@ -276,9 +278,11 @@ def parse_inspection(sarif: str, root: Path, tool: str = INSPECTION) -> list[Fin
         path = unquote(place.get("artifactLocation", {}).get("uri", "")).rpartition(f"{root.as_posix()}/")[2]
         region = [place.get("region", {}).get(key, 0) for key in ("startLine", "startColumn", "endLine", "endColumn")]
         message = result["message"]["text"].replace(f"{root.as_posix()}/", "")
-        if result["ruleId"] in WHOLE_LINE:
+        if result["ruleId"] == SCRIPT_COMPLEXITY:
             region[1:] = 1, region[0] + 1, 1
         flagged = flagged_text(root / path, *region) if all(region) else ""
+        if result["ruleId"] == PYTHON_COMPLEXITY:
+            flagged = message.partition(" has ")[0]
         findings.append(
             Finding(tool, path, region[0], result["ruleId"], message, SARIF_LEVELS[result["level"]], flagged or message)
         )

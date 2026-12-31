@@ -11,7 +11,7 @@ These linters check the scripts, and most of them also have a formatter:
 | Linter | Files | Settings |
 | --- | --- | --- |
 | [Ruff](https://docs.astral.sh/ruff/) | `.py` and `.pyi` | The default rules, with a line length of 120. Every finding is an error. The check leaves out `EXE001` and `EXE002`, because Git on Windows doesn't record that a file can run. |
-| [complexipy](https://github.com/rohaquinlop/complexipy) | `.py` | [The complexity limit](#limits-on-complexity). It has no formatter. |
+| [complexipy](https://github.com/rohaquinlop/complexipy) | `.py` | [The complexity limit](#limits-on-complexity) |
 | [Biome](https://biomejs.dev) | `.js`, `.mjs`, `.cjs`, `.ts`, `.mts`, `.cts`, `.jsx`, and `.tsx` | The recommended rules, and [the complexity limit](#limits-on-complexity). The formatter uses 2 spaces, single quotes, and a line width of 120. |
 | [PSScriptAnalyzer](https://github.com/PowerShell/PSScriptAnalyzer) | `.ps1`, `.psm1`, and `.psd1` | The default rules without `PSAvoidUsingWriteHost`, because a script can print for a person, and without `PSUseBOMForUnicodeEncodedFile`, because PowerShell 7 reads UTF-8 without a mark. |
 
@@ -127,9 +127,9 @@ The check can miss some problems, and it can block a pull request that you expec
 - The check doesn't see an exception that escapes an `async void` method past a `catch` with a `when` filter, or from an `await` inside a `catch` or `finally`. It also misses one that a helper method or `ExceptionDispatchInfo` throws again, and any that escapes an `async` lambda on an event.
 - The rule for initialisers that depend on their order is `HR0001`, and it goes by names. It knows methods such as `ReadInt32`, `Pop`, and `NextId`, and types whose name ends in a word such as `Reader`, `Stream`, or `Random`. It misses any other source, a call after `?.`, and a call inside a lambda that runs at once.
 - `[NoReorder]` comes from the `JetBrains.Annotations` package, or from a class of that name in that namespace. It doesn't stop cleanup from turning a field into the property that returns it. For such a field, the check asks for the constructor's body even when the type has the mark.
-- An old function over a complexity limit passes when it grows. A new name or a new first line makes it a new one.
+- An old function over a complexity limit passes when it grows. It counts as new under a new name, and in JavaScript and TypeScript also with a new first line.
 - C# without a solution file, Lua, C++, and PowerShell have no complexity limit.
-- `HR0002` gives a feature of C# that the paper doesn't name the score in `tests/test_cognitive_complexity.py`. A kind of statement that a later C# adds scores nothing until someone chooses its score. It also misses recursion through an interface or a base class.
+- `HR0002` gives a feature of C# that the paper doesn't name the score in `tests/test_cognitive_complexity.py`. It also misses recursion through an interface or a base class.
 - Rider and your own build don't show `HR0001` and `HR0002`, because only the check loads them. Rider's own hint for complexity can give a lower score.
 - A project counts as a test project when `IsTestProject` or `IsTestingPlatformApplication` is `true`. `Microsoft.NET.Test.Sdk` sets the first and `Microsoft.Testing.Platform` the second. Any other project can set one to skip the rules for XML comments and unused results.
 - A pull request can weaken its own check, because GitHub runs the pull request's version of the workflow. The comment names each changed file in `.github/workflows/` and `.github/actions/`, but a changed workflow can also stop the comment. Read those files in the diff before you merge.
