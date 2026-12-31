@@ -52,12 +52,28 @@
 
     Authored by Claude
   contains: House.AttributionFooter
-- name: passes a badge and a commit trailer
+- name: passes a badge and the commit trailers
   rule: AttributionFooter.yml
   input: |
     ![Authored by Claude](https://example.com/badge.svg)
 
     Co-Authored-By: Claude
+    Claude-Session: https://claude.ai/code/session_01AbC
+  want: ''
+- name: flags a link to the session that wrote the text
+  rule: AttributionFooter.yml
+  input: |
+    A summary.
+
+    https://claude.ai/code/session_01AbC
+  contains: House.AttributionFooter
+- name: flags a session link without its scheme
+  rule: AttributionFooter.yml
+  input: See claude.ai/code/session_01AbC for the log.
+  contains: House.AttributionFooter
+- name: passes a link to an artifact
+  rule: AttributionFooter.yml
+  input: See https://claude.ai/code/artifact/01AbC for the board.
   want: ''
 - name: flags a slash that means "or"
   rule: Slash.yml

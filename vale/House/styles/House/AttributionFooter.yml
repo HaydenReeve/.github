@@ -1,5 +1,5 @@
-# A line that says Claude wrote the text. Set `attribution.pr` to turn off Claude Code's own footer at the source.
-# Image badges and `Co-Authored-By` trailers pass.
+# A line that says Claude wrote the text, or a link to the session that wrote it. Set `attribution.pr` to turn off Claude
+# Code's own footer at the source. Image badges, `Co-Authored-By` trailers, and `Claude-Session` trailers pass.
 extends: existence
 message: "Remove the '%s' footer."
 level: error
@@ -9,3 +9,5 @@ nonword: true
 tokens:
   - 'Generated (with|by) \[?Claude Code'
   - '(?m)^[^A-Za-z0-9!`\r\n]*(<sub>)?(Co-)?Authored by:? \[?Claude'
+  # A commit message attributes its session in a trailer, which starts its line.
+  - '(?m)(?<!^Claude-Session: https://)claude\.ai/code/session_\w+'
