@@ -11,6 +11,9 @@ set -euo pipefail
 
 ## In a linked worktree, a Git alias sets GIT_DIR, and every folder below would then read as that worktree.
 unset $(git rev-parse --local-env-vars)
+## Each side needs its whole tree, plain file names, and none of the repository's own hooks.
+export GIT_CONFIG_COUNT=3 GIT_CONFIG_KEY_0=core.sparseCheckout GIT_CONFIG_VALUE_0=false \
+  GIT_CONFIG_KEY_1=core.quotePath GIT_CONFIG_VALUE_1=false GIT_CONFIG_KEY_2=core.hooksPath GIT_CONFIG_VALUE_2=/dev/null
 hub="$(cd "$(dirname "$0")/.." && (pwd -W 2> /dev/null || pwd))"
 repository="$(git rev-parse --show-toplevel)"
 store="$(git rev-parse --absolute-git-dir)/standards"
@@ -23,12 +26,21 @@ mkdir -p "$store"
 coproc alone { run alone.py "$store/lock"; }
 read -r _ <&"${alone[0]}"
 
-base="$(git rev-parse "${BASE:-$(git merge-base HEAD origin/HEAD)}")"
-export GIT_INDEX_FILE="$store/index"
-git read-tree HEAD
-git add --all
-tree="$(git write-tree)"
-unset GIT_INDEX_FILE
+if ! base="$(git rev-parse --verify --quiet "${BASE:-$(git merge-base HEAD origin/HEAD)}^{commit}")"; then
+  echo "This check has nothing to compare with. Run 'git remote set-head origin --auto', or set BASE to a commit."
+  exit 1
+fi
+tree="$(git rev-parse 'HEAD^{tree}')"
+## On GitHub, an earlier step can leave files that aren't a part of the change.
+if [ -z "${GITHUB_STEP_SUMMARY:-}" ]; then
+  ## A check that something stopped here can leave the lock of this copy.
+  rm -f "$store/index.lock"
+  cp "$(git rev-parse --git-path index)" "$store/index"
+  export GIT_INDEX_FILE="$store/index"
+  git add --all
+  tree="$(git write-tree)"
+  unset GIT_INDEX_FILE
+fi
 ## A fixed author and date give the same work the same commit, so the last result still holds for it. The message names
 ## the rest that decides a result: the version of this check, its own uncommitted changes, and the solution.
 export GIT_AUTHOR_DATE='2000-01-01T00:00Z' GIT_COMMITTER_DATE='2000-01-01T00:00Z'
@@ -42,7 +54,7 @@ fi
 builds=
 ## GitHub clears its runner's folder. On a computer, each repository has one folder, so a check also clears what an
 ## earlier one left when something stopped it.
-if [ -z "${RUNNER_TEMP:-}" ]; then
+if [ -z "${GITHUB_STEP_SUMMARY:-}" ]; then
   RUNNER_TEMP="$(dirname "$(mktemp -u)")/standards-$(git hash-object --stdin <<< "$store" | cut -c 1-12)"
   RUNNER_TEMP="$(cygpath -m "$RUNNER_TEMP" 2> /dev/null || echo "$RUNNER_TEMP")"
   export RUNNER_TEMP
@@ -66,18 +78,19 @@ git worktree add --quiet --detach "$RUNNER_TEMP/change" "$change"
 cd "$RUNNER_TEMP/change"
 
 export SOLUTION="${SOLUTION-$(git ls-files ':(glob)*.sln' ':(glob)*.slnx' | head -n 1)}"
-git diff --name-status --find-renames --diff-filter=R -z 'HEAD^1' HEAD > "$out/renames"
+## Unlike `git diff`, `git diff-tree` ignores a person's own settings for a diff, such as its colours.
+git diff-tree -r --name-status --find-renames --diff-filter=R -z 'HEAD^1' HEAD > "$out/renames"
 ## The report lists what these changes silence, and an unchanged line can give the reason. `--text` reads a file that
 ## `.gitattributes` calls binary.
-git -c core.quotePath=false diff --find-renames --text --unified=20 'HEAD^1' HEAD > "$out/changes.diff"
-git diff --name-only --no-renames -z 'HEAD^1' HEAD -- .github/workflows .github/actions > "$out/checks"
+git diff-tree --find-renames --text --unified=20 'HEAD^1' HEAD > "$out/changes.diff"
+git diff-tree -r --name-only -z 'HEAD^1' HEAD -- .github/workflows .github/actions > "$out/checks"
 tools="$(run linters.py scope | tr --delete '\r')"
 ## These files can change a .NET result. A `*` also matches folders.
 covers=('*.cs' '*.csproj' '*.csproj.user' '*.sln' '*.slnx' '*.props' '*.targets' '*.resx' '*.editorconfig'
   '*.globalconfig' '*.dotsettings' '*.ruleset' '*.rsp' '*packages.lock.json' '*global.json' '*nuget.config'
   '*dotnet-tools.json' '.github/workflows/*' '.github/actions/*')
 dotnet=false
-if [ -n "$SOLUTION" ] && ! git --icase-pathspecs diff --quiet --no-renames 'HEAD^1' HEAD -- "${covers[@]}"; then
+if [ -n "$SOLUTION" ] && ! git --icase-pathspecs diff-tree -r --quiet 'HEAD^1' HEAD -- "${covers[@]}"; then
   dotnet=true
   tools="compiler inspection cleanup $tools"
 fi

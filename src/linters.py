@@ -28,6 +28,8 @@ POWERSHELL = (
     str(Path(__file__).with_name("script_analyzer.ps1")),
     LINTERS[SCRIPT_ANALYZER].version,
 )
+# Biome otherwise looks for its settings in each folder above the files too.
+BIOME_RULES = f"--config-path={HUB / 'actions' / 'code-quality' / 'rules'}"
 # The commands that find the faults, and the ones that tidy the files in place.
 LINT = {
     # These two rules need the file mode, which Git on Windows doesn't record.
@@ -39,12 +41,12 @@ LINT = {
         "--ignore=EXE001,EXE002",
         "--output-format=sarif",
     ),
-    BIOME: ("biome", "lint", "--max-diagnostics=none", "--reporter=sarif"),
+    BIOME: ("biome", "lint", BIOME_RULES, "--max-diagnostics=none", "--reporter=sarif"),
     SCRIPT_ANALYZER: (*POWERSHELL, "lint"),
 }
 TIDY = {
     RUFF: ("ruff", *LINTERS[RUFF].tidy.split()),
-    BIOME: ("biome", *LINTERS[BIOME].tidy.split()),
+    BIOME: ("biome", *LINTERS[BIOME].tidy.split(), BIOME_RULES),
     SCRIPT_ANALYZER: (*POWERSHELL, "tidy"),
 }
 # The rules that report a file which the linter can't read, such as one with a syntax error. A formatter can't tidy it.
@@ -53,7 +55,7 @@ UNREADABLE = ("invalid-syntax", "E902", "parse", "fs/io", "internalError/fs", "l
 
 def git(*command: str, folder: Path | None = None) -> bytes:
     return subprocess.run(
-        ["git", "--icase-pathspecs", "-c", "core.quotePath=false", *command],
+        ["git", "--icase-pathspecs", *command],
         cwd=folder,
         check=True,
         stdout=subprocess.PIPE,
@@ -62,12 +64,12 @@ def git(*command: str, folder: Path | None = None) -> bytes:
 
 def scope() -> None:
     """Names each linter whose files the pull request changes. A change to a workflow can change any result."""
-    checks = git("diff", "--name-only", "HEAD^1", "HEAD", "--", ".github/workflows", ".github/actions")
+    checks = git("diff-tree", "-r", "--name-only", "HEAD^1", "HEAD", "--", ".github/workflows", ".github/actions")
     found = []
     for tool, linter in LINTERS.items():
         files = [f"*{suffix}" for suffix in linter.suffixes]
         if (
-            git("diff", "--name-only", "--no-renames", "HEAD^1", "HEAD", "--", *files)
+            git("diff-tree", "-r", "--name-only", "HEAD^1", "HEAD", "--", *files)
             or checks
             and git("ls-files", "--", *files)
         ):
@@ -79,11 +81,11 @@ def install() -> None:
     """Brings each tool that this check needs to its own version. Ruff comes with the Python that runs this."""
     TOOLS.mkdir(exist_ok=True)
     with FileLock(TOOLS / "lock"):
-        # npm writes this list last.
+        # npm writes this list last. The program itself is in a package that npm can leave out.
         installed = NODE.parent / ".package-lock.json"
         packages = json.loads(installed.read_bytes())["packages"] if installed.exists() else {}
         biome = packages.get("node_modules/@biomejs/biome", {})
-        if BIOME in needed(OUT) and biome.get("version") != LINTERS[BIOME].version:
+        if BIOME in needed(OUT) and (biome.get("version") != LINTERS[BIOME].version or not any(NODE.glob("cli-*"))):
             subprocess.run([shutil.which("npm") or "npm", "ci", "--silent"], cwd=HUB, check=True)
         version = LINTERS[SCRIPT_ANALYZER].version
         module = TOOLS / SCRIPT_ANALYZER / version
@@ -146,7 +148,9 @@ def lint_side(side: str, commit: str) -> None:
             finished = False
     if finished:
         # The pull request's own `.gitattributes` could otherwise hide a change from the diff.
-        (OUT / side / "formatting.diff").write_bytes(git("diff", "--text", folder=tree))
+        # Git otherwise also lists each file that a formatter wrote again without a change.
+        git("status", folder=tree)
+        (OUT / side / "formatting.diff").write_bytes(git("diff-files", "--patch", "--text", folder=tree))
     # The report reads each finding's flagged text from the source, and the .NET build needs every file.
     git("reset", "--quiet", "--hard", folder=tree)
 

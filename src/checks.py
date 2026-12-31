@@ -6,7 +6,6 @@ import json
 import os
 import re
 import sys
-import tomllib
 from collections import Counter, defaultdict
 from collections.abc import Callable
 from dataclasses import dataclass, field, replace
@@ -29,10 +28,7 @@ class Linter:
 
 
 HUB = Path(__file__).resolve().parents[1]
-PYTHON_TOOLS = dict(
-    tool.split("==")
-    for tool in tomllib.loads((HUB / "pyproject.toml").read_text(encoding="utf-8"))["project"]["dependencies"]
-)
+PYTHON_TOOLS = dict(re.findall(r'"([\w-]+)==([^"]+)"', (HUB / "pyproject.toml").read_text(encoding="utf-8")))
 NODE_TOOLS = json.loads((HUB / "package.json").read_text(encoding="utf-8"))["dependencies"]
 # The .NET tools need a build, and the others only read the files.
 DOTNET = COMPILER, INSPECTION, CLEANUP = "compiler", "inspection", "cleanup"
@@ -984,7 +980,9 @@ def report(out: Path) -> int:
     log(verdict)
     if verdict.passes:
         return 0
-    return 3 if not verdict.unfinished and all(map(mistake, build_errors(verdict.new))) else 1
+    # A .NET SDK or a solution that is missing can be a fault of the computer.
+    known = all(mistake(error) and error.rule != "setup" for error in build_errors(verdict.new))
+    return 3 if known and not verdict.unfinished else 1
 
 
 if __name__ == "__main__":

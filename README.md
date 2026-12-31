@@ -60,13 +60,13 @@ GitHub runs `src/check.sh`, and you can run it too. Clone this repository beside
 bash ../.github/src/check.sh
 ```
 
-It reads your branch as the one commit that a squash merge would make, along with the files that you haven't committed. It compares that commit with the one where your branch left `origin/HEAD`, and leaves out old findings.
+It reads your branch as the one commit that a squash merge would make, along with the files that you haven't committed. It leaves out a file that Git ignores. It compares that commit with the one where your branch left `origin/HEAD`, and leaves out old findings.
 
 | Exit code | Meaning |
 | --- | --- |
 | 0 | Nothing new needs a fix |
-| 3 | Something new does, such as a fault, a suppression without a reason, or a solution that doesn't exist |
-| Any other | The check itself broke, such as after a failed download |
+| 3 | Something new does, such as a fault or a suppression without a reason |
+| Any other | The check itself broke, such as after a failed download, or without the .NET SDK that the solution needs |
 
 - It needs Git, [uv](https://docs.astral.sh/uv/), and `origin/HEAD`, which `git clone` sets. It also needs [Node.js](https://nodejs.org) for JavaScript, PowerShell 7 for PowerShell, and the .NET 10 SDK for a solution. On Windows, run it in Git Bash.
 - It checks the first solution file at the root of the repository. To choose another one, set `SOLUTION` to its name. To leave out the .NET tools, set it to an empty value.

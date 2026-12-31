@@ -112,7 +112,7 @@ class LinterTests(unittest.TestCase):
                     (pull.out / "away").rename(file)
 
     def test_a_linter_that_crashes_fails_the_check(self):
-        pull = self.open({"a.js": ""}, TIDY, BIOME_CONFIG_PATH="missing")
+        pull = self.open({"a.js": ""}, TIDY, BIOME_LOG_LEVEL="missing")
         code, log = pull.run(CHECK)
         self.assertIn("[![Biome: did not finish]", pull.comment, log)
         self.assertEqual(code, 1)

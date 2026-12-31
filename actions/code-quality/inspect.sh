@@ -40,12 +40,12 @@ fi
 
 ## This commit doesn't build when its `global.json` rules out every installed SDK.
 if ! dotnet --version > /dev/null; then
-  echo "error setup: No installed .NET SDK meets the version in global.json." > "$out/build.log"
+  echo "error setup: The .NET 10 SDK is missing, or no installed SDK meets the version in global.json." > "$out/build.log"
   exit 1
 fi
 
 ## No tool reads a project that the solution leaves out. The report fails the check for each one.
-comm -23 <(git --icase-pathspecs -c core.quotePath=false ls-files '*.csproj' | sort) \
+comm -23 <(git --icase-pathspecs ls-files '*.csproj' | sort) \
   <(dotnet sln "$SOLUTION" list | tr '\\' '/' | tr --delete '\r' | sort) > "$out/outside"
 
 ## Removes every rule file in the repository, because one in a folder would override the shared rules there.
@@ -86,7 +86,8 @@ mv "$out/unfinished.sarif" "$out/inspection.sarif"
 git add --update
 dotnet jb cleanupcode "$SOLUTION" "${jetbrains[@]}" --profile="Custom: Full Cleanup" "--include=**/*.cs"
 ## The pull request's own `.gitattributes` could otherwise hide a change from the diff.
-git -c core.quotePath=false diff --text > "$out/unfinished.diff"
+git update-index --refresh > /dev/null || true
+git diff-files --patch --text > "$out/unfinished.diff"
 mv "$out/unfinished.diff" "$out/cleanup.diff"
 
 ## Puts the source back, because the report reads each finding's flagged text from it.

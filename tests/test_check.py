@@ -83,6 +83,8 @@ class ComputerTests(unittest.TestCase):
         self.assertEqual(self.runs.read_text(), "build\n" * 2)
         self.assert_nothing_is_left()
 
+        # Git's own lock, when something stops the check while it reads the files.
+        (self.pull.repository / ".git" / "standards" / "index.lock").touch()
         (self.folder / "slow").unlink()
         self.assertEqual(self.check()[0], TO_FIX)
 
@@ -95,8 +97,53 @@ class ComputerTests(unittest.TestCase):
         self.assertEqual(os.listdir(game), [])
 
     def test_a_check_that_breaks_is_not_a_fault(self):
+        (self.pull.repository / "New.cs").write_bytes(b"int b = 1;\n")
+        dotnet = self.folder / "bin" / "dotnet"
+        dotnet.rename(self.folder / "away")
+        dotnet.write_text("#!/usr/bin/env bash\nexit 127\n", newline="\n")
+        dotnet.chmod(0o755)
+        code, log = self.check()
+        self.assertEqual(code, 1)
+        self.assertIn("The .NET 10 SDK is missing", log)
+        (self.folder / "away").replace(dotnet)
+        self.assertEqual(self.check()[0], 0)
+
         self.pull.git("update-ref", "-d", "refs/remotes/origin/HEAD")
-        self.assertNotIn(self.check()[0], (0, TO_FIX))
+        code, log = self.check()
+        self.assertEqual(code, 1)
+        self.assertIn("nothing to compare with", log)
+
+    def test_the_settings_of_a_person_never_change_the_result(self):
+        settings = (
+            ("color.ui", "always"),
+            ("diff.external", "echo"),
+            ("diff.noprefix", "true"),
+            ("core.hooksPath", "hooks"),
+            ("core.sparseCheckout", "true"),
+        )
+        for name, value in settings:
+            self.pull.git("config", name, value)
+        hook = self.pull.repository / "hooks" / "post-checkout"
+        hook.parent.mkdir()
+        hook.write_text("#!/usr/bin/env bash\nexit 1\n", newline="\n")
+        hook.chmod(0o755)
+        (self.pull.repository / ".git" / "info").mkdir(exist_ok=True)
+        (self.pull.repository / ".git" / "info" / "sparse-checkout").write_text("/A.cs\n")
+        (self.folder / "biome.json").write_text('{"linter": {"enabled": false}}')
+        self.env["BIOME_CONFIG_PATH"] = self.folder.as_posix()
+        (self.pull.repository / "Größe.cs").write_bytes(b"int b  = 1;\n")
+        (self.pull.repository / "new.js").write_bytes(b"// biome-ignore lint/style/useConst: TODO\ndebugger;\n")
+        code, log = self.check()
+        self.assertEqual(code, TO_FIX, log)
+        for found in ("Größe.cs:1: Untidy", "new.js:2: ", "new suppression without a reason: new.js:1"):
+            self.assertIn(found, log)
+
+    def test_a_new_file_that_git_ignores_counts_once_it_is_staged(self):
+        (self.pull.repository / ".gitignore").write_text("*.cs\n")
+        (self.pull.repository / "New.cs").write_bytes(b"int b  = 1;\n")
+        self.assertEqual(self.check()[0], 0)
+        self.pull.git("add", "--force", "New.cs")
+        self.assertEqual(self.check()[0], TO_FIX)
 
 
 if __name__ == "__main__":
