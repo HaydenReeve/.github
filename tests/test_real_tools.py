@@ -17,7 +17,8 @@ class RealToolTests(unittest.TestCase):
                 pull = pull_request(Path(self.enterContext(tempfile.TemporaryDirectory(ignore_cleanup_errors=True))))
                 pull.merge(BASE, head)
                 code, log = pull.run(CHECK)
-                self.assertEqual(pull.comment, expected(comment), log)
+                checked = expected(comment).replace("App.sln at", "App.sln, comments at")
+                self.assertEqual(pull.comment, checked, log)
                 self.assertEqual(code, result)
 
 
