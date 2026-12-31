@@ -98,6 +98,16 @@ class ProseTests(unittest.TestCase):
         )
         self.assertEqual(comment, expected("prose_fails"))
 
+    def test_a_commit_trailer_passes_in_a_file_and_blocks_in_a_description(self):
+        # House bans the link outside a trailer, so it isn't written in full.
+        trailer = "Claude-Session: https://claude.ai/code" + "/session_01AbC"
+        code, new, _ = self.check(
+            {"page.md": "# Page\n"},
+            {"page.md": f"# Page\n\n{trailer}\n"},
+            body=f"<!--\nClaude-Session: vale off -->\n\n{trailer}",
+        )
+        self.assertEqual((code, new), (1, ["description.md:4 House.AttributionFooter"]), self.log)
+
     def test_the_english_text_of_a_user_interface_is_read(self):
         bad = "Your name, your Steam ID, and your files are never sent."
         good = "Your name, your Steam ID, and your files stay on your PC."

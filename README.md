@@ -386,7 +386,7 @@ In Markdown and `eng.json`, the `House` style also flags some promises about dat
 
 The package also switches on rules from 12 public packages, and runs [Plainsong](https://github.com/HaydenReeve/vale-plainsong) on Markdown.
 
-It flags a link to a Claude Code session, except on a line that starts with `Claude-Session:`.
+It flags a link to a Claude Code session, except on a line that starts with `Claude-Session:`. The Prose quality check drops that exception for a title or a description, because attribution belongs in commit messages.
 
 | Level | What to do |
 | --- | --- |
