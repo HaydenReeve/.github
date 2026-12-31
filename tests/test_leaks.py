@@ -564,7 +564,7 @@ class ScanTests(RepositoryTest):
         self.assertEqual(self.scan("main..feature"), [("credential", sha, "message", line) for line in lines])
 
     def test_names_the_file_of_each_credential(self):
-        """Windows can't have most of these files on disk, so the test never writes them there."""
+        """The test never writes these files to disk, because Windows can't have most of them."""
         names = "back\\", "a\\b", 'quo"te', "\N{SNOWMAN} and a space", "tab\t", "aux.md", "dot.", "plain.txt"
         blob = self.git("hash-object", "-w", "--stdin", text=f"{TOKEN}\n")
         tree = self.git("mktree", "-z", text="".join(f"100644 blob {blob}\t{name}\0" for name in names))
