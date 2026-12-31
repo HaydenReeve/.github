@@ -16,7 +16,7 @@ import rulesets
 
 OWNER, ACTIONS = "HaydenReeve", 15368
 ADMINS = {"actor_id": 5, "actor_type": "RepositoryRole"}
-VERSIONS = "refs/tags/v[0-9]*.[0-9]*.[0-9]*"
+VERSIONS = ["refs/tags/v[0-9]*.[0-9]*.[0-9]*", "refs/tags/[0-9]*.[0-9]*.[0-9]*"]
 
 
 def ruleset(name, target, include, exclude, rules):
@@ -79,9 +79,9 @@ def good_repository(*checks):
                 [f"refs/heads/{OWNER.lower()}/**/*", "refs/heads/release/*", "refs/heads/dependabot/**/*"],
                 [{"type": "creation"}],
             ),
-            ruleset("Conventional Tag Names", "tag", ["~ALL"], [VERSIONS], [{"type": "creation"}]),
+            ruleset("Conventional Tag Names", "tag", ["~ALL"], VERSIONS, [{"type": "creation"}]),
             main_ruleset(*(checks or ["Unit tests", "Leak guard"])),
-            ruleset("Version Tags", "tag", [VERSIONS], [], [{"type": "deletion"}, {"type": "update"}]),
+            ruleset("Version Tags", "tag", VERSIONS, [], [{"type": "deletion"}, {"type": "update"}]),
         ],
         "settings": {
             "": {
@@ -328,7 +328,7 @@ class RulesetTests(unittest.TestCase):
         self.assertIn("Tested Tags: the whole ruleset is missing", self.run_script()[1])
         self.assertEqual(self.run_script("--apply")[0], 0)
         tested = self.ruleset("Tested Tags")
-        self.assertEqual((tested["target"], tested["conditions"]["ref_name"]["include"]), ("tag", [VERSIONS]))
+        self.assertEqual((tested["target"], tested["conditions"]["ref_name"]["include"]), ("tag", VERSIONS))
         self.assertEqual((tested["enforcement"], tested["bypass_actors"]), ("active", []))
         self.assertCountEqual(self.required("Main"), ["Leak guard", "Unit tests", "Prose quality"])
         self.assertEqual(self.required("Tested Tags"), ["Unit tests"])
