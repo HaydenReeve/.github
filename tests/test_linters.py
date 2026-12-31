@@ -168,10 +168,18 @@ class LinterTests(unittest.TestCase):
             "a.cpp": "// {}\nint a;\n",
             "a.ps1": "# {}\nGet-Date\n",
         }
+        many = {f"{'long' * 40}/{name}.js": "export const a = 1;\n" for name in range(250)}
         old = {name: text.format("An old note.") for name, text in written.items()}
         new = {f"new/{name}": text.format("Keep the last tab.") for name, text in written.items()}
-        settings = {"a.config.js": new["new/a.js"], "a.config.ts": new["new/a.ts"], "a.jsonc": "// A note.\n{}\n"}
-        pull = self.open(old, {**{name: "\n" + text for name, text in old.items()}, **new, **settings})
+        settings = {
+            "a.config.js": new["new/a.js"],
+            "a.config.ts": new["new/a.ts"],
+            "a.psd1": "@{\n    # A note.\n    A = 1\n}\n",
+            "a.jsonc": "// A note.\n{}\n",
+        }
+        pull = self.open(
+            {**old, **many}, {**many, **{name: "\n" + text for name, text in old.items()}, **new, **settings}
+        )
         code, log = pull.run(CHECK)
         self.assertEqual(code, TO_FIX)
         found = re.findall(r"^new warning: (\S+):1: .* documentation-comments-\w+$", log, re.MULTILINE)

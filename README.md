@@ -79,16 +79,17 @@ A comment stays only when it would prevent a mistake, and then it belongs in the
 
 These comments pass too:
 
-- a licence notice, with the lines below it
+- a licence notice at the top of a file, with the comments below it
 - an instruction to a tool, such as `// biome-ignore`, with the reason above it
-- any comment in configuration, such as YAML, TOML, or `playwright.config.mjs`
+- any comment in configuration, such as YAML, TOML, a `.psd1` file, or a script with a name such as `playwright.config.mjs`
+- the description of a Windhawk mod
 
-To keep another comment, write `ast-grep-ignore` and the name of the rule above it, and the reason above that:
+To keep another line, write `ast-grep-ignore` and the name of the rule above it, and the reason above that:
 
 ```js
 // The page copies this line into its own script.
 // ast-grep-ignore: documentation-comments-javascript
-// Loaded by the page.
+// This line runs in the page.
 ```
 
 In PowerShell, use `SuppressMessageAttribute` with a `Justification`.
@@ -157,7 +158,8 @@ The check can miss some problems, and it can block a pull request that you expec
 - The rule for initialisers that depend on their order is `HR0001`, and it goes by names. It knows methods such as `ReadInt32`, `Pop`, and `NextId`, and types whose name ends in a word such as `Reader`, `Stream`, or `Random`. It misses any other source, a call after `?.`, and a call inside a lambda that runs at once.
 - `[NoReorder]` comes from the `JetBrains.Annotations` package, or from a class of that name in that namespace. It doesn't stop cleanup from turning a field into the property that returns it. For such a field, the check asks for the constructor's body even when the type has the mark.
 - An old comment that a pull request rewords counts as new. Delete it, or move it into the documentation.
-- The comment rule can't judge whether a documentation comment is useful. It doesn't read shell, CSS, or HTML, or a C++ header that ends in `.h`.
+- The comment rule can't judge whether a documentation comment is useful, or read the words after an instruction to a tool. It doesn't read shell, CSS, or HTML, a C++ header that ends in `.h`, or a file that isn't in UTF-8.
+- An old comment counts as new when its file changes from JavaScript to TypeScript.
 - An old function over a complexity limit passes when it grows. It counts as new under a new name, and in JavaScript and TypeScript also with a new first line.
 - These have no complexity limit: C# without a solution file, Lua, C++, PowerShell, the code of a script outside its functions, and a getter or setter in JavaScript or TypeScript.
 - Arrow functions whose parameters end on a line of their own, `) => {`, look the same to the check. A new one over the limit can then pass in the place of an old one.

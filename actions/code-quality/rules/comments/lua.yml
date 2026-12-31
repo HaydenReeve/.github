@@ -3,8 +3,11 @@ language: Lua
 severity: warning
 message: Delete this comment, or move it into a `---` comment above the code when it prevents a mistake.
 utils:
-  instruction: { kind: comment, regex: '^--\s*(luacheck:|selene:|stylua:|ast-grep-ignore)' }
-  licence: { kind: comment, regex: '(?i)^\W+(copyright|SPDX-License-Identifier)' }
+  instruction: { kind: comment, regex: '^--\s*(luacheck:|selene:|stylua:|ast-grep-ignore\b)' }
+  licence:
+    kind: comment
+    regex: '(?i)^\W+(copyright|SPDX-|licensed under|MIT license|\(c\)|©)'
+    not: { follows: { not: { kind: comment }, stopBy: end } }
 rule:
   kind: comment
   not:
@@ -14,6 +17,6 @@ rule:
       # An instruction to a tool, and the reason in the comment above it
       - matches: instruction
       - precedes: { matches: instruction, stopBy: { not: { kind: comment } } }
-      # A licence notice, and the lines below it
+      # A licence notice at the top of the file, and the lines below it
       - matches: licence
       - follows: { matches: licence, stopBy: { not: { kind: comment } } }

@@ -3,8 +3,11 @@ language: CSharp
 severity: warning
 message: Delete this comment, or move it into the `///` comment above the code when it prevents a mistake.
 utils:
-  instruction: { kind: comment, regex: '^//\s*(ReSharper (disable|restore)|@formatter:|</?auto-generated|ast-grep-ignore)' }
-  licence: { kind: comment, regex: '(?i)^\W+(copyright|SPDX-License-Identifier)' }
+  instruction: { kind: comment, regex: '^//\s*(ReSharper (disable|restore)\b|@formatter:|</?auto-generated|ast-grep-ignore\b)' }
+  licence:
+    kind: comment
+    regex: '(?i)^\W+(copyright|SPDX-|licensed under|MIT license|\(c\)|©)'
+    not: { follows: { not: { kind: comment }, stopBy: end } }
 rule:
   kind: comment
   not:
@@ -16,7 +19,7 @@ rule:
       - matches: instruction
       - precedes: { matches: instruction, stopBy: { not: { kind: comment } } }
       - inside: { kind: preproc_pragma }
-      - precedes: { kind: preproc_pragma }
-      # A licence notice, and the lines below it
+      - precedes: { kind: preproc_pragma, stopBy: { not: { kind: comment } } }
+      # A licence notice at the top of the file, and the lines below it
       - matches: licence
       - follows: { matches: licence, stopBy: { not: { kind: comment } } }

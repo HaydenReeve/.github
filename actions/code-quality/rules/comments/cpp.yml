@@ -3,8 +3,13 @@ language: Cpp
 severity: warning
 message: Delete this comment, or move it into a `///` comment above the code when it prevents a mistake.
 utils:
-  instruction: { kind: comment, regex: '^//\s*(NOLINT|clang-format|ast-grep-ignore)' }
-  licence: { kind: comment, regex: '(?i)^\W+(copyright|SPDX-License-Identifier)' }
+  instruction: { kind: comment, regex: '^/[/*]\s*(NOLINT(NEXTLINE|BEGIN|END)?\b|clang-format (on|off)\b|ast-grep-ignore\b)' }
+  licence:
+    kind: comment
+    regex: '(?i)^\W+(copyright|SPDX-|licensed under|MIT license|\(c\)|©)'
+    not: { follows: { not: { kind: comment }, stopBy: end } }
+  heading: { kind: comment, regex: '^//\s*==\w+==' }
+  ending: { kind: comment, regex: '^//\s*==/\w+==' }
 rule:
   kind: comment
   not:
@@ -15,6 +20,10 @@ rule:
       # An instruction to a tool, and the reason in the comment above it
       - matches: instruction
       - precedes: { matches: instruction, stopBy: { not: { kind: comment } } }
-      # A licence notice, and the lines below it
+      # A Windhawk mod's description
+      - matches: heading
+      - matches: ending
+      - all: [{ follows: { matches: heading, stopBy: { not: { kind: comment } } } }, { precedes: { matches: ending, stopBy: { not: { kind: comment } } } }]
+      # A licence notice at the top of the file, and the lines below it
       - matches: licence
       - follows: { matches: licence, stopBy: { not: { kind: comment } } }

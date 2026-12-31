@@ -25,6 +25,12 @@ valid:
     // so nothing here calls it.
     // ReSharper disable once UnusedMember.Local
     int A;
+  - |
+    // The game sets this field,
+    // and nothing here does.
+    #pragma warning disable CS0649
+    int A;
+
 invalid:
   - |
     // Skip the wait.

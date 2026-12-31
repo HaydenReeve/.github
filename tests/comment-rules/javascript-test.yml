@@ -24,7 +24,18 @@ valid:
   - |
     // prettier-ignore
     const a = [1,0];
+  - |
+    const a = /* @__PURE__ */ b();
 invalid:
+  - |
+    const a = <b>{/* note */}</b>;
+  - |
+    // eslint-is not in use here.
+    a();
+  - |
+    a();
+    // Copyright checks run here.
+    b();
   - |
     // Copyright (C) 2026 HaydenReeve
     a();

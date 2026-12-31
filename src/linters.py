@@ -121,9 +121,9 @@ def install() -> None:
             (TOOLS / "unfinished").rename(module)
 
 
-def arguments(command: tuple[str, ...], files: list[str]) -> list[str]:
-    # A name can start with a dash.
-    return [*command, *(f"./{file}" for file in files)]
+def commands(command: tuple[str, ...], files: list[str]) -> list[list[str]]:
+    """Splits the files over several commands, because Windows limits the length of one. A name can start with a dash."""
+    return [[*command, *(f"./{file}" for file in files[start : start + 100])] for start in range(0, len(files), 100)]
 
 
 def readable(tool: str, tree: Path, unreadable: set[str]) -> list[str]:
@@ -137,13 +137,17 @@ def find(tool: str, tree: Path, files: list[str]) -> tuple[str, set[str]]:
     """Gives a linter's findings, and the files that it can't read."""
     if not files:
         return '{"runs": [{"results": []}]}', set()
-    done = subprocess.run(arguments(LINT[tool], files), cwd=tree, check=False, stdout=subprocess.PIPE)
-    result = done.stdout.decode()
-    findings = parse_inspection(result, tree)
-    # A linter can exit with 1 when it finds a fault. Biome also does so when it skips every file.
-    if done.returncode not in (0, 1) or done.returncode and not findings:
-        raise ValueError(f"it stopped with exit code {done.returncode}")
-    return result, {finding.path for finding in findings if finding.rule in UNREADABLE}
+    runs, unreadable = [], set()
+    for command in commands(LINT[tool], files):
+        done = subprocess.run(command, cwd=tree, check=False, stdout=subprocess.PIPE)
+        result = done.stdout.decode()
+        findings = parse_inspection(result, tree)
+        # A linter can exit with 1 when it finds a fault. Biome also does so when it skips every file.
+        if done.returncode not in (0, 1) or done.returncode and not findings:
+            raise ValueError(f"it stopped with exit code {done.returncode}")
+        runs += json.loads(result)["runs"]
+        unreadable |= {finding.path for finding in findings if finding.rule in UNREADABLE}
+    return json.dumps({"runs": runs}), unreadable
 
 
 def lint_side(side: str, commit: str) -> None:
@@ -164,8 +168,9 @@ def lint_side(side: str, commit: str) -> None:
                 result, skipped = find(tool, tree, files)
                 unreadable |= skipped
                 (OUT / side / f"{tool}.sarif").write_text(result, encoding="utf-8")
-            elif files:
-                subprocess.run(arguments(TIDY[tool], files), cwd=tree, check=True)
+            else:
+                for command in commands(TIDY[tool], files):
+                    subprocess.run(command, cwd=tree, check=True)
         except (OSError, ValueError, LookupError, subprocess.CalledProcessError) as error:
             print(f"::error::{tool} did not finish on {side}: {error}")
             finished = False

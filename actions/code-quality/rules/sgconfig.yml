@@ -1,3 +1,5 @@
 ruleDirs: [comments]
 testConfigs:
   - testDir: ../../../tests/comment-rules
+# One parser reads JavaScript, with or without JSX
+languageGlobs: { Tsx: ['*.js', '*.mjs', '*.cjs', '*.jsx'] }

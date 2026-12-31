@@ -35,7 +35,7 @@ tree="$(git rev-parse 'HEAD^{tree}')"
 if [ -z "${GITHUB_STEP_SUMMARY:-}" ]; then
   ## A check that something stopped here can leave the lock of this copy.
   rm -f "$store/index.lock"
-  cp "$(git rev-parse --git-path index)" "$store/index"
+  cp -p "$(git rev-parse --git-path index)" "$store/index"
   export GIT_INDEX_FILE="$store/index"
   git add --all
   tree="$(git write-tree)"

@@ -5,19 +5,21 @@ message: Delete this comment, or move it into a `/** */` comment above the code 
 # Configuration keeps its comments
 ignores: ['**/*.config.*']
 utils:
-  instruction: { kind: comment, regex: '^/[/*]\s*(biome-ignore|@ts-|eslint-|prettier-ignore|@vite-ignore|v8 ignore|ast-grep-ignore)' }
-  licence: { kind: comment, regex: '(?i)^\W+(copyright|SPDX-License-Identifier)' }
+  instruction: { kind: comment, regex: '^/[/*]\s*(biome-ignore|@ts-(ignore|expect-error|check|nocheck)\b|eslint-(disable|enable)|prettier-ignore\b|@vite-ignore\b|v8 ignore\b|[@#]__PURE__|[@#] sourceMappingURL=|ast-grep-ignore\b)' }
+  licence:
+    kind: comment
+    regex: '(?i)^\W+(copyright|SPDX-|licensed under|MIT license|\(c\)|©)'
+    not: { follows: { not: { any: [{ kind: comment }, { kind: hash_bang_line }] }, stopBy: end } }
 rule:
   kind: comment
   not:
     any:
       # Documentation
       - regex: '^/\*\*'
-      - regex: '^#!'
       - regex: '^///\s*<reference'
       # An instruction to a tool, and the reason in the comment above it
       - matches: instruction
       - precedes: { matches: instruction, stopBy: { not: { kind: comment } } }
-      # A licence notice, and the lines below it
+      # A licence notice at the top of the file, and the lines below it
       - matches: licence
       - follows: { matches: licence, stopBy: { not: { kind: comment } } }

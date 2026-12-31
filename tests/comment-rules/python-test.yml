@@ -17,7 +17,18 @@ valid:
         """Opens the tab."""
   - |
     a = "# text"
+  - |
+    # /// script
+    # dependencies = ["rich"]
+    # ///
+    import rich
+  - |
+    # -*- coding: utf-8 -*-
+    a = 1
 invalid:
+  - |
+    # type: this is a remark
+    a = 1
   - |
     # Keep the last tab.
     a = 1
