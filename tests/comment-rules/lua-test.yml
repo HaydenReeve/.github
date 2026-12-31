@@ -1,0 +1,18 @@
+id: documentation-comments-lua
+valid:
+  - |
+    --- Opens the tab.
+    local a = 1
+  - |
+    -- luacheck: ignore
+    local a = 1
+invalid:
+  - |
+    -- Keep the last tab.
+    local a = 1
+  - |
+    --[[ old ]]
+    local a = 1
+  - |
+    ---- old
+    local a = 1

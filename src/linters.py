@@ -1,4 +1,4 @@
-"""Runs the linters for Python, JavaScript, and PowerShell on both sides of a pull request.
+"""Runs the linters for scripts and comments on both sides of a pull request.
 
 Usage: `linters.py scope` names the tools that the pull request needs, and `linters.py lint` leaves their results for
 `checks.py`. It works in `code-quality/` in the folder that `RUNNER_TEMP` names.
@@ -14,11 +14,23 @@ from pathlib import Path
 
 from filelock import FileLock
 
-from checks import BIOME, COMPLEXIPY, FORMATTING, HUB, LINTERS, RUFF, SCRIPT_ANALYZER, needed, parse_inspection
+from checks import (
+    AST_GREP,
+    BIOME,
+    COMPLEXIPY,
+    FORMATTING,
+    HUB,
+    LINTERS,
+    RUFF,
+    SCRIPT_ANALYZER,
+    needed,
+    parse_inspection,
+)
 
 OUT = Path(os.environ["RUNNER_TEMP"]) / "code-quality"
 # Both folders stay for the next check. The first is for a tool that has no lock file.
 TOOLS, NODE = HUB / ".tools", HUB / "node_modules" / "@biomejs"
+RULES = HUB / "actions" / "code-quality" / "rules"
 SCRIPT_ANALYZER_SHA256 = "14e634c828eb98efb9f40b2918ba90f139ed5eccdf663a2a747736d996995d60"
 POWERSHELL = (
     "pwsh",
@@ -29,7 +41,7 @@ POWERSHELL = (
     LINTERS[SCRIPT_ANALYZER].version,
 )
 # Biome otherwise looks for its settings in each folder above the files too.
-BIOME_RULES = f"--config-path={HUB / 'actions' / 'code-quality' / 'rules'}"
+BIOME_RULES = f"--config-path={RULES}"
 # The commands that find the faults, and the ones that tidy the files in place.
 LINT = {
     # These two rules need the file mode, which Git on Windows doesn't record.
@@ -42,6 +54,7 @@ LINT = {
         "--output-format=sarif",
     ),
     BIOME: ("biome", "lint", BIOME_RULES, "--max-diagnostics=none", "--reporter=sarif"),
+    AST_GREP: ("ast-grep", "scan", f"--config={RULES / 'sgconfig.yml'}", "--format=sarif"),
     COMPLEXIPY: (
         "complexipy",
         "--isolated",

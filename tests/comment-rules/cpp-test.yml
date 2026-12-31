@@ -1,0 +1,14 @@
+id: documentation-comments-cpp
+valid:
+  - |
+    /// Opens the tab.
+    int a;
+  - |
+    /** Opens. */
+    int a;
+  - |
+    int a; // NOLINT
+invalid:
+  - |
+    // Keep the tab.
+    int a;

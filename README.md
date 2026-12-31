@@ -4,7 +4,7 @@ This repository contains the shared checks and rules for `HaydenReeve` repositor
 
 ## Code quality
 
-`actions/code-quality` checks C#, Python, JavaScript, TypeScript, and PowerShell. It fails a pull request that introduces an error or a warning, and it never fails one for a finding that existed before.
+`actions/code-quality` checks C#, Python, JavaScript, TypeScript, and PowerShell, and the comments in those languages, Lua, and C++. It fails a pull request that introduces an error or a warning, and it never fails one for a finding that existed before.
 
 These linters check the scripts, and most of them also have a formatter:
 
@@ -13,7 +13,8 @@ These linters check the scripts, and most of them also have a formatter:
 | [Ruff](https://docs.astral.sh/ruff/) | `.py` and `.pyi` | The default rules, with a line length of 120. Every finding is an error. The check leaves out `EXE001` and `EXE002`, because Git on Windows doesn't record that a file can run. |
 | [complexipy](https://github.com/rohaquinlop/complexipy) | `.py` | [The complexity limit](#limits-on-complexity) |
 | [Biome](https://biomejs.dev) | `.js`, `.mjs`, `.cjs`, `.ts`, `.mts`, `.cts`, `.jsx`, and `.tsx` | The recommended rules, and [the complexity limit](#limits-on-complexity). The formatter uses 2 spaces, single quotes, and a line width of 120. |
-| [PSScriptAnalyzer](https://github.com/PowerShell/PSScriptAnalyzer) | `.ps1`, `.psm1`, and `.psd1` | The default rules without `PSAvoidUsingWriteHost`, because a script can print for a person, and without `PSUseBOMForUnicodeEncodedFile`, because PowerShell 7 reads UTF-8 without a mark. |
+| [PSScriptAnalyzer](https://github.com/PowerShell/PSScriptAnalyzer) | `.ps1`, `.psm1`, and `.psd1` | The default rules without `PSAvoidUsingWriteHost`, because a script can print for a person, and without `PSUseBOMForUnicodeEncodedFile`, because PowerShell 7 reads UTF-8 without a mark. [The comment rule](#comments) too. |
+| [ast-grep](https://ast-grep.github.io) | `.cs`, `.js`, `.mjs`, `.cjs`, `.ts`, `.mts`, `.cts`, `.jsx`, `.tsx`, `.py`, `.lua`, `.cpp`, and `.hpp` | [The comment rule](#comments) |
 
 A linter runs only when a pull request changes one of its files, a workflow, or a file in `.github/actions/`. It then reads every file of its language. A script is untidy when its formatter would change it.
 
@@ -63,6 +64,34 @@ A function with many branches inside each other is hard to follow, so a new one 
 | Cyclomatic complexity | 25 | C# | [`CA1502`](https://learn.microsoft.com/dotnet/fundamentals/code-analysis/quality-rules/ca1502), a rule of .NET |
 
 The first measure adds more for each level of nesting, and passes a long flat `switch`. The second one catches a `switch` statement of that kind. To fix a finding, use fewer levels, or move a part of the code into a function of its own. When neither makes the code clearer, silence the rule with a reason.
+
+### Comments
+
+A comment stays only when it would prevent a mistake, and then it belongs in the documentation of the code. So a new comment of any other kind blocks:
+
+| Language | Documentation |
+| --- | --- |
+| C# and C++ | `///` or `/** */` |
+| JavaScript and TypeScript | `/** */` |
+| Python | A docstring |
+| Lua | `---` |
+| PowerShell | A comment block with `.SYNOPSIS` or `.DESCRIPTION` |
+
+These comments pass too:
+
+- a licence notice, with the lines below it
+- an instruction to a tool, such as `// biome-ignore`, with the reason above it
+- any comment in configuration, such as YAML, TOML, or `playwright.config.mjs`
+
+To keep another comment, write `ast-grep-ignore` and the name of the rule above it, and the reason above that:
+
+```js
+// The page copies this line into its own script.
+// ast-grep-ignore: documentation-comments-javascript
+// Loaded by the page.
+```
+
+In PowerShell, use `SuppressMessageAttribute` with a `Justification`.
 
 ### Check your work before you push
 
@@ -127,6 +156,8 @@ The check can miss some problems, and it can block a pull request that you expec
 - The check doesn't see an exception that escapes an `async void` method past a `catch` with a `when` filter, or from an `await` inside a `catch` or `finally`. It also misses one that a helper method or `ExceptionDispatchInfo` throws again, and any that escapes an `async` lambda on an event.
 - The rule for initialisers that depend on their order is `HR0001`, and it goes by names. It knows methods such as `ReadInt32`, `Pop`, and `NextId`, and types whose name ends in a word such as `Reader`, `Stream`, or `Random`. It misses any other source, a call after `?.`, and a call inside a lambda that runs at once.
 - `[NoReorder]` comes from the `JetBrains.Annotations` package, or from a class of that name in that namespace. It doesn't stop cleanup from turning a field into the property that returns it. For such a field, the check asks for the constructor's body even when the type has the mark.
+- An old comment that a pull request rewords counts as new. Delete it, or move it into the documentation.
+- The comment rule can't judge whether a documentation comment is useful. It doesn't read shell, CSS, or HTML, or a C++ header that ends in `.h`.
 - An old function over a complexity limit passes when it grows. It counts as new under a new name, and in JavaScript and TypeScript also with a new first line.
 - These have no complexity limit: C# without a solution file, Lua, C++, PowerShell, the code of a script outside its functions, and a getter or setter in JavaScript or TypeScript.
 - Arrow functions whose parameters end on a line of their own, `) => {`, look the same to the check. A new one over the limit can then pass in the place of an old one.
@@ -137,6 +168,7 @@ The check can miss some problems, and it can block a pull request that you expec
 - A pull request can weaken its own check, because GitHub runs the pull request's version of the workflow. The comment names each changed file in `.github/workflows/` and `.github/actions/`, but a changed workflow can also stop the comment. Read those files in the diff before you merge.
 - The check looks for suppressions in the added lines of scripts, and of `.cs`, `.csproj`, `.csproj.user`, `.props`, `.targets`, and `.rsp` files. It finds these:
   - in Python, `noqa`, `ruff: ignore`, `ruff: file-ignore`, `ruff: disable`, `fmt: off`, `fmt: skip`, `yapf: disable`, `isort: skip`, `isort: skip_file`, `isort: off`, and `complexipy: ignore`
+  - in every language that ast-grep reads, `ast-grep-ignore`
   - in JavaScript, `biome-ignore`, `biome-ignore-all`, and `biome-ignore-start`
   - in PowerShell, `SuppressMessageAttribute`
   - in C#, `#pragma warning disable`, `#nullable disable`, `// ReSharper disable`, `// @formatter:off`, `<auto-generated>`, `SuppressMessage`, and `GeneratedCode`

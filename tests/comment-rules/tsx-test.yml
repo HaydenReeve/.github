@@ -1,0 +1,11 @@
+id: documentation-comments-tsx
+valid:
+  - |
+    /** Opens. */
+    function A() {}
+invalid:
+  - |
+    const a = <b>{/* note */}</b>;
+  - |
+    // Note.
+    let a: string;

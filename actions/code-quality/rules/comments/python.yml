@@ -1,0 +1,20 @@
+id: documentation-comments-python
+language: Python
+severity: warning
+message: Delete this comment, or move it into the docstring when it prevents a mistake.
+utils:
+  instruction: { kind: comment, regex: '^#\s*(noqa|ruff:|fmt:|type:|pyright:|pragma: no cover|complexipy:|/// |ast-grep-ignore)' }
+  licence: { kind: comment, regex: '(?i)^\W+(copyright|SPDX-License-Identifier)' }
+rule:
+  kind: comment
+  not:
+    any:
+      # Documentation
+      - regex: '^#!'
+      - regex: '^#\s*-\*-'
+      # An instruction to a tool, and the reason in the comment above it
+      - matches: instruction
+      - precedes: { matches: instruction, stopBy: { not: { kind: comment } } }
+      # A licence notice, and the lines below it
+      - matches: licence
+      - follows: { matches: licence, stopBy: { not: { kind: comment } } }

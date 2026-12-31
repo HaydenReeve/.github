@@ -1,0 +1,3 @@
+ruleDirs: [comments]
+testConfigs:
+  - testDir: ../../../tests/comment-rules

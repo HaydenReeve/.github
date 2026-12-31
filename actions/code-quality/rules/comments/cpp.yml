@@ -1,0 +1,20 @@
+id: documentation-comments-cpp
+language: Cpp
+severity: warning
+message: Delete this comment, or move it into a `///` comment above the code when it prevents a mistake.
+utils:
+  instruction: { kind: comment, regex: '^//\s*(NOLINT|clang-format|ast-grep-ignore)' }
+  licence: { kind: comment, regex: '(?i)^\W+(copyright|SPDX-License-Identifier)' }
+rule:
+  kind: comment
+  not:
+    any:
+      # Documentation
+      - regex: '^///([^/]|$)'
+      - regex: '^/\*\*'
+      # An instruction to a tool, and the reason in the comment above it
+      - matches: instruction
+      - precedes: { matches: instruction, stopBy: { not: { kind: comment } } }
+      # A licence notice, and the lines below it
+      - matches: licence
+      - follows: { matches: licence, stopBy: { not: { kind: comment } } }

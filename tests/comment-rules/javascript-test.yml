@@ -1,0 +1,40 @@
+id: documentation-comments-javascript
+valid:
+  - |
+    /** Opens the tab. */
+    function a() {}
+  - |
+    // biome-ignore lint/style/noVar: The page needs it.
+    var a;
+  - |
+    #!/usr/bin/env node
+    a();
+  - |
+    // SPDX-License-Identifier: AGPL-3.0
+    a();
+  - |
+    const u = "https://x.y";
+  - |
+    // Copyright (C) 2026 HaydenReeve
+    // This program is free software.
+    a();
+  - |
+    /* eslint-disable no-var */
+    var a;
+  - |
+    // prettier-ignore
+    const a = [1,0];
+invalid:
+  - |
+    // Copyright (C) 2026 HaydenReeve
+    a();
+    // Remember the tab.
+    b();
+  - |
+    // Remember the last tab.
+    let a;
+  - |
+    let a; // tab
+  - |
+    /* old */
+    let a;
