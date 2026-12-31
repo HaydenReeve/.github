@@ -91,7 +91,7 @@ class ComputerTests(unittest.TestCase):
     def test_a_check_that_is_stopped_leaves_nothing_behind(self):
         (self.pull.repository / "New.cs").write_bytes(b"int b  = 1;\n")
         (self.folder / "slow").write_text("60")
-        stopped = self.start(None, shutil.which("bash"), "-c", "timeout 10 \"$@\"", "-")
+        stopped = self.start(None, shutil.which("bash"), "-c", 'timeout 10 "$@"', "-")
         stopped.communicate()
         self.assertEqual(stopped.returncode, 124)
         self.assertEqual(self.runs.read_text(), "build\n" * 2)

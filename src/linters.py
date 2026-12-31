@@ -12,8 +12,9 @@ import subprocess
 import sys
 from pathlib import Path
 
-from checks import BIOME, FORMATTING, HUB, LINTERS, RUFF, SCRIPT_ANALYZER, needed, parse_inspection
 from filelock import FileLock
+
+from checks import BIOME, FORMATTING, HUB, LINTERS, RUFF, SCRIPT_ANALYZER, needed, parse_inspection
 
 OUT = Path(os.environ["RUNNER_TEMP"]) / "code-quality"
 # The tools that no lock file covers, and Biome's own folder. Both stay for the next check.
@@ -80,8 +81,9 @@ def install() -> None:
     with FileLock(TOOLS / "lock"):
         # npm writes this list last.
         installed = NODE.parent / ".package-lock.json"
-        known = json.loads(installed.read_bytes())["packages"] if installed.exists() else {}
-        if BIOME in needed(OUT) and known.get("node_modules/@biomejs/biome", {}).get("version") != LINTERS[BIOME].version:
+        packages = json.loads(installed.read_bytes())["packages"] if installed.exists() else {}
+        biome = packages.get("node_modules/@biomejs/biome", {})
+        if BIOME in needed(OUT) and biome.get("version") != LINTERS[BIOME].version:
             subprocess.run([shutil.which("npm") or "npm", "ci", "--silent"], cwd=HUB, check=True)
         version = LINTERS[SCRIPT_ANALYZER].version
         module = TOOLS / SCRIPT_ANALYZER / version
