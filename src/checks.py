@@ -24,7 +24,7 @@ class Linter:
     version: str
     suffixes: tuple[str, ...]
     # The command that a person runs to tidy files, and the options in it that the check uses too.
-    command: str
+    command: str = ""
     tidy: str = ""
     between: str = " "
 
@@ -34,7 +34,8 @@ PYTHON_TOOLS = dict(re.findall(r'"([\w-]+)==([^"]+)"', (HUB / "pyproject.toml").
 NODE_TOOLS = json.loads((HUB / "package.json").read_text(encoding="utf-8"))["dependencies"]
 # The .NET tools need a build, and the others only read the files.
 DOTNET = COMPILER, INSPECTION, CLEANUP = "compiler", "inspection", "cleanup"
-RUFF, BIOME, SCRIPT_ANALYZER, FORMATTING = "Ruff", "Biome", "PSScriptAnalyzer", "formatting"
+RUFF, COMPLEXIPY, BIOME, SCRIPT_ANALYZER = "Ruff", "complexipy", "Biome", "PSScriptAnalyzer"
+FORMATTING = "formatting"
 LINTERS = {
     RUFF: Linter(
         "Python",
@@ -43,6 +44,8 @@ LINTERS = {
         "uvx ruff@{version} {tidy} {files}",
         "format --isolated --line-length=120",
     ),
+    # Ruff goes first, because this stops at a file that it can't read, and doesn't name it.
+    COMPLEXIPY: Linter("Python", PYTHON_TOOLS["complexipy"], (".py",)),
     BIOME: Linter(
         "JavaScript",
         NODE_TOOLS["@biomejs/biome"],
@@ -66,6 +69,8 @@ BLOCKING = ("error", "warning")
 LEVELS = (*BLOCKING, "suggestion")
 
 RED, GREEN, GREY = "cf222e", "1a7f37", "6e7781"
+# These rules point at a part of a function that is in many others, such as an arrow. Its whole first line names it.
+WHOLE_LINE = ("lint/complexity/noExcessiveCognitiveComplexity", "CC001")
 # These keep the comment short and within GitHub's 65,536-character limit. The job log lists every finding.
 LIST_LIMIT = 10
 MESSAGE_LIMIT = 500
@@ -271,6 +276,8 @@ def parse_inspection(sarif: str, root: Path, tool: str = INSPECTION) -> list[Fin
         path = unquote(place.get("artifactLocation", {}).get("uri", "")).rpartition(f"{root.as_posix()}/")[2]
         region = [place.get("region", {}).get(key, 0) for key in ("startLine", "startColumn", "endLine", "endColumn")]
         message = result["message"]["text"].replace(f"{root.as_posix()}/", "")
+        if result["ruleId"] in WHOLE_LINE:
+            region[1:] = 1, region[0] + 1, 1
         flagged = flagged_text(root / path, *region) if all(region) else ""
         findings.append(
             Finding(tool, path, region[0], result["ruleId"], message, SARIF_LEVELS[result["level"]], flagged or message)
@@ -330,7 +337,7 @@ SUPPRESSIONS |= dict.fromkeys(
         # The names of the rules aren't a reason.
         r"#\s*(?:(?:(?:ruff|flake8)\s*:\s*)?noqa(?:\s*:\s*[A-Z]+\d+(?:[\s,]+[A-Z]+\d+)*)?|"
         r"ruff\s*:\s*(?:file-ignore|ignore|disable)\s*\[[^\]]*\]?|fmt\s*:\s*(?:off|skip)|yapf\s*:\s*disable|"
-        r"isort\s*:\s*(?:skip_file|skip|off))",
+        r"isort\s*:\s*(?:skip_file|skip|off)|complexipy\s*:\s*ignore)",
         re.IGNORECASE,
     ),
 )
@@ -616,7 +623,7 @@ def tidy_commands(findings: list[Finding]) -> list[str]:
             for finding in findings
             if finding.path.lower().endswith(linter.suffixes)
         ]
-        if files:
+        if files and linter.command:
             commands.append(
                 linter.command.format(version=linter.version, tidy=linter.tidy, files=linter.between.join(files))
             )
@@ -993,10 +1000,8 @@ def report(out: Path) -> int:
     )
     verdict = compare(read_side(out / "base"), read_side(out / "head"), change, origins)
     solution = os.environ["SOLUTION"]
-    target = ", ".join(
-        [solution] * (COMPILER in needed(out))
-        + [linter.language for tool, linter in LINTERS.items() if tool in needed(out)]
-    )
+    languages = [linter.language for tool, linter in LINTERS.items() if tool in needed(out)]
+    target = ", ".join(dict.fromkeys([solution] * (COMPILER in needed(out)) + languages))
     if "GITHUB_STEP_SUMMARY" in os.environ:
         publish(out, markdown(verdict, replace(run_context(target), solution=solution)))
     log(verdict)

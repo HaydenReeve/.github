@@ -50,7 +50,7 @@ comm -23 <(git --icase-pathspecs ls-files '*.csproj' | sort) \
 
 ## Removes every rule file in the repository, because one in a folder would override the shared rules there.
 git --icase-pathspecs rm -r --quiet --ignore-unmatch -- \
-  '*.editorconfig' '*.globalconfig' '*.dotsettings' '*.dotsettings.user'
+  '*.editorconfig' '*.globalconfig' '*.dotsettings' '*.dotsettings.user' '*codemetricsconfig.txt'
 mkdir -p .config
 cp "$rules/dotnet-tools.json" .config/dotnet-tools.json
 cp "$rules/.editorconfig" .editorconfig
@@ -58,10 +58,10 @@ cp "$rules/Solution.sln.DotSettings" "$SOLUTION.DotSettings"
 
 dotnet tool restore
 
-## This commit's own SDK builds the analyser, because an older compiler can't load an analyser built for a newer one.
-analyser="$out/initialiser-order"
-dotnet build "$action/initialiser-order/InitialiserOrder.csproj" --output "$analyser" --verbosity=quiet \
-  "-p:BaseIntermediateOutputPath=$analyser/obj/"
+## This commit's own SDK builds the analysers, because an older compiler can't load one built for a newer compiler.
+analysers="$out/analysers"
+dotnet build "$action/analysers/Analysers.csproj" --output "$analysers" --verbosity=quiet \
+  "-p:BaseIntermediateOutputPath=$analysers/obj/"
 
 ## The quiet log records only warnings and errors. The end location gives each finding its flagged text. A project can
 ## turn its warnings into errors, and an old warning would then stop the build. A project can also turn off its
@@ -71,7 +71,7 @@ documentation="GenerateDocumentationFile=true;CustomAfterMicrosoftCommonTargets=
 dotnet build "$SOLUTION" -p:RestoreLockedMode=true -p:ErrorEndLocation=true \
   -p:TreatWarningsAsErrors=false -p:WarningsAsErrors= \
   -p:EnableNETAnalyzers=true -p:EnforceCodeStyleInBuild=true "-p:$documentation" \
-  "-p:InitialiserOrder=$analyser/InitialiserOrder.dll" \
+  "-p:Analysers=$analysers/Analysers.dll" \
   "-flp:LogFile=$out/build.log;Verbosity=quiet"
 
 ## The disabled settings layers keep a machine's global ReSharper settings out of the result.

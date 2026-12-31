@@ -14,7 +14,7 @@ from pathlib import Path
 
 from filelock import FileLock
 
-from checks import BIOME, FORMATTING, HUB, LINTERS, RUFF, SCRIPT_ANALYZER, needed, parse_inspection
+from checks import BIOME, COMPLEXIPY, FORMATTING, HUB, LINTERS, RUFF, SCRIPT_ANALYZER, needed, parse_inspection
 
 OUT = Path(os.environ["RUNNER_TEMP"]) / "code-quality"
 # Both folders stay for the next check. The first is for a tool that has no lock file.
@@ -42,6 +42,7 @@ LINT = {
         "--output-format=sarif",
     ),
     BIOME: ("biome", "lint", BIOME_RULES, "--max-diagnostics=none", "--reporter=sarif"),
+    COMPLEXIPY: ("complexipy", "--max-complexity-allowed=15", "--quiet", "--output-format=sarif", "--output=-"),
     SCRIPT_ANALYZER: (*POWERSHELL, "lint"),
 }
 TIDY = {
@@ -78,7 +79,7 @@ def scope() -> None:
 
 
 def install() -> None:
-    """Brings each tool that this check needs to its own version. Ruff comes with the Python that runs this."""
+    """Brings each tool that this check needs to its own version. The Python tools come with the Python that runs this."""
     TOOLS.mkdir(exist_ok=True)
     with FileLock(TOOLS / "lock"):
         # npm writes this list last. The program itself is in a package that npm can leave out.
@@ -105,6 +106,26 @@ def arguments(command: tuple[str, ...], files: list[str]) -> list[str]:
     return [*command, *(f"./{file}" for file in files)]
 
 
+def readable(tool: str, tree: Path, unreadable: set[str]) -> list[str]:
+    """Lists the files for a linter, without the ones that a linter can't read."""
+    kinds = [f"*{suffix}" for suffix in LINTERS[tool].suffixes]
+    files = git("ls-files", "-z", "--", *kinds, ":!*node_modules/*", folder=tree).decode().split("\0")[:-1]
+    return [file for file in files if file not in unreadable]
+
+
+def find(tool: str, tree: Path, files: list[str]) -> tuple[str, set[str]]:
+    """Gives a linter's findings, and the files that it can't read."""
+    if not files:
+        return '{"runs": [{"results": []}]}', set()
+    done = subprocess.run(arguments(LINT[tool], files), cwd=tree, check=False, stdout=subprocess.PIPE)
+    result = done.stdout.decode()
+    findings = parse_inspection(result, tree)
+    # A linter can exit with 1 when it finds a fault. Biome also does so when it skips every file.
+    if done.returncode not in (0, 1) or done.returncode and not findings:
+        raise ValueError(f"it stopped with exit code {done.returncode}")
+    return result, {finding.path for finding in findings if finding.rule in UNREADABLE}
+
+
 def lint_side(side: str, commit: str) -> None:
     """Leaves each linter's findings, then one diff of every file that a formatter changes."""
     tree = (OUT / side / "tree").resolve()
@@ -113,35 +134,17 @@ def lint_side(side: str, commit: str) -> None:
     # rules. The options above keep the other linters from reading a repository's settings.
     settings = ("*biome.json", "*biome.jsonc", "*package.json")
     git("rm", "-r", "--quiet", "--ignore-unmatch", "--", *settings, folder=tree)
-    finished = True
-    for tool in needed(OUT):
-        if tool not in LINTERS:
-            continue
+    tools = [tool for tool in needed(OUT) if tool in LINTERS]
+    unreadable, finished = set(), True
+    # Every linter reads the files before a formatter changes them.
+    for mode, tool in [("lint", tool) for tool in tools] + [("tidy", tool) for tool in tools if tool in TIDY]:
         try:
-            files = (
-                git(
-                    "ls-files",
-                    "-z",
-                    "--",
-                    *(f"*{suffix}" for suffix in LINTERS[tool].suffixes),
-                    ":!*node_modules/*",
-                    folder=tree,
-                )
-                .decode()
-                .split("\0")[:-1]
-            )
-            result = '{"runs": [{"results": []}]}'
-            if files:
-                done = subprocess.run(arguments(LINT[tool], files), cwd=tree, check=False, stdout=subprocess.PIPE)
-                result = done.stdout.decode()
-                findings = parse_inspection(result, tree)
-                # A linter can exit with 1 when it finds a fault. Biome also does so when it skips every file.
-                if done.returncode not in (0, 1) or done.returncode and not findings:
-                    raise ValueError(f"it stopped with exit code {done.returncode}")
-                unreadable = {finding.path for finding in findings if finding.rule in UNREADABLE}
-                files = [file for file in files if file not in unreadable]
-            (OUT / side / f"{tool}.sarif").write_text(result, encoding="utf-8")
-            if files:
+            files = readable(tool, tree, unreadable)
+            if mode == "lint":
+                result, skipped = find(tool, tree, files)
+                unreadable |= skipped
+                (OUT / side / f"{tool}.sarif").write_text(result, encoding="utf-8")
+            elif files:
                 subprocess.run(arguments(TIDY[tool], files), cwd=tree, check=True)
         except (OSError, ValueError, LookupError, subprocess.CalledProcessError) as error:
             print(f"::error::{tool} did not finish on {side}: {error}")

@@ -1,21 +1,10 @@
 """Builds the analyser for initialisers that depend on their order, and runs it on a class for each case."""
 
 import re
-import subprocess
-import tempfile
 import unittest
-from pathlib import Path
 
-from pull_request import ROOT
+from analysers import warnings
 
-CHECK = ROOT / "actions" / "code-quality"
-PROJECT = """<Project Sdk="Microsoft.NET.Sdk">
-  <PropertyGroup>
-    <TargetFramework>net10.0</TargetFramework>
-    <ImplicitUsings>enable</ImplicitUsings>
-  </PropertyGroup>
-</Project>
-"""
 # Each line that ends in `// !` takes a value after an earlier line did, and cleanup can change that order.
 SOURCE = """
 using System.Data.Common;
@@ -195,34 +184,7 @@ namespace JetBrains.Annotations
 
 class InitialiserOrderTests(unittest.TestCase):
     def test_only_initialisers_that_depend_on_their_order_are_found(self):
-        folder = Path(self.enterContext(tempfile.TemporaryDirectory(ignore_cleanup_errors=True)))
-        (folder / "app").mkdir()
-        (folder / "app" / "App.csproj").write_text(PROJECT, encoding="utf-8")
-        (folder / "app" / "App.cs").write_text(SOURCE, encoding="utf-8")
-        rules = f"{(folder / 'rules').as_posix()}/"
-
-        def build(project, *options):
-            done = subprocess.run(
-                ["dotnet", "build", project, "-nodeReuse:false", "-v:quiet", "-p:UseSharedCompilation=false", *options],
-                check=False,
-                cwd=folder / "app",
-                capture_output=True,
-                encoding="utf-8",
-            )
-            self.assertEqual(done.returncode, 0, done.stdout)
-            return done.stdout
-
-        build(
-            CHECK / "initialiser-order" / "InitialiserOrder.csproj",
-            "-o",
-            rules,
-            f"-p:BaseIntermediateOutputPath={rules}obj/",
-        )
-        log = build(
-            "App.csproj",
-            f"-p:CustomAfterMicrosoftCommonTargets={CHECK / 'shared.targets'}",
-            f"-p:InitialiserOrder={rules}InitialiserOrder.dll",
-        )
+        log = warnings(self, SOURCE)
         found = {int(line) for line in re.findall(r"App\.cs\((\d+),\d+\): warning HR0001", log)}
         lines = SOURCE.split("\n")
         self.assertEqual([lines[line - 1] for line in sorted(found)], [line for line in lines if line.endswith("// !")])
