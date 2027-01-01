@@ -374,10 +374,24 @@ It reads every Markdown file, every `eng.json` file, the comments in code, and t
 | A new error or warning in text that a suppression covers, even an old suppression | Passes, and the comment lists it |
 | A new or changed file that Vale fails to read, such as one with invalid YAML front matter, or an `eng.json` with a byte order mark | Fails, and the comment names the file |
 | A change to `.vale.ini` or to the files that run this check | Passes, and the comment names each file |
+| Anything above that fails, in a pull request from a person outside the team | Passes, and the report lists it as advice |
+| The same, when the pull request names an AI as its author or helper | Fails |
 | The title and the description of a pull request from Dependabot | Not read |
 | A download that fails, or a missing rule package | Fails, and the comment asks you to run the job again |
 
 A pull request that changes a Markdown file gets one comment, and later runs update it. When only code changes, the comment appears only if there is something to fix or to read. The report of a pull request from a fork is only in the job summary.
+
+### Advise people outside the team
+
+The check blocks the team and AI tools, and only advises everyone else. A newcomer's words never stop their contribution.
+
+A person is outside the team when their pull request comes from a fork and they aren't the owner, a member, or a collaborator. The check still blocks when an AI opened the pull request, or when one signed it in one of these places:
+
+- The author or the committer of a commit, such as `Claude <noreply@anthropic.com>` or `devin-ai-integration[bot]`.
+- A line in a commit message or the description, such as `Co-Authored-By: Copilot <…>`, or `Assisted-by: Claude`, or a footer that says which tool generated the text. A plain sentence such as `This was written with AI` counts too.
+- A link in the description to a Codex task.
+
+The check knows Aider, Amp, ChatGPT, Claude, Codex, Copilot, Cursor, Devin, Gemini, Jules, and OpenCode. Dependabot isn't an AI.
 
 ### Exempt text that must not change
 
@@ -443,6 +457,8 @@ Some text that breaks a rule can still pass, and some old text can block.
 - `House.NegativePolarity` looks for a few forms of send, collect, upload, share, and transmit, and for forms such as `is not stored`, and can't tell what their subject is. It flags `the thread does not share memory`, and a condition such as `if the data is not sent, retry`. It passes `we collect no data`, `your data was not sent`, and `your saves are never edited`. It doesn't read code comments.
 - A `vale` marker in any string of an `eng.json` file can silence the whole file. A marker that writes its `<!--`, or the space after it, as an escape such as `\u003c` hides findings, and the comment says nothing.
 - Text that a pull request adds to a file that `.vale.ini` already exempts passes, and the comment doesn't list it.
+- It finds an AI only by what the AI or its user writes. An AI that signs nothing passes as a person. `Written by Claude Dupont` counts as an AI in a sentence, and not in a line with an email address.
+- A check that can't finish fails for everyone.
 - When a pull request mends front matter or an `eng.json` that Vale couldn't read, an old fault inside it counts as new.
 - It counts the words of a reason, and can't tell a good one from a bad one. The comment lists each reason for you to judge.
 - A suppression needs a reason even where Vale ignores it, such as inside a block of example code or a string. Backticks mark an example, which needs none.
