@@ -30,8 +30,8 @@ runs:
         echo "run=$run" >> "$GITHUB_OUTPUT"
 
     ## Doesn't run when an earlier step of the job failed. A failed command doesn't stop the job, because the Report
-    ## step decides the result. A test can print anything, so the runner ignores commands in the output. Stopping a test
-    ## that hangs leaves time for the comment, because a job that reaches its own time limit skips every later step.
+    ## step decides the result. The runner ignores commands in the output, because a test can print anything. Stopping
+    ## a test that hangs leaves time for the comment, because a job that reaches its own time limit skips every later step.
     - name: Test
       id: test
       if: steps.scope.outputs.run == 'true' && job.status != 'failure'
@@ -54,7 +54,7 @@ runs:
           exit "$code"
         }
 
-    ## Applies the gate. It runs after a failed step too, so the comment shows this run's result.
+    ## Applies the gate. It runs after a failed step too. The comment then shows this run's result.
     - name: Report
       if: ${{ !cancelled() && steps.scope.outputs.run != 'false' }}
       shell: bash

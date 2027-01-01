@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 ## Builds one commit and runs the JetBrains tools on it, with the rules beside this script.
-## Usage: <full path>/inspect.sh <side> <commit>, with SOLUTION and RUNNER_TEMP set.
+## Usage: <full path>/inspect.sh <side> <commit>. Set SOLUTION and RUNNER_TEMP first.
 ##
 ## Any failure stops the script. A result file exists only once its tool finishes, so a missing file means that the
 ## tool didn't finish. The build log is the exception, because a failed build's log holds its errors. The report reads
@@ -44,14 +44,14 @@ if ! dotnet --version > /dev/null; then
   exit 1
 fi
 
-## No tool reads a project that the solution leaves out. The report fails the check for each one.
+## The tools skip a project that the solution leaves out. The report fails the check for each one.
 comm -23 <(git --icase-pathspecs ls-files '*.csproj' | sort) \
   <(dotnet sln "$SOLUTION" list | tr '\\' '/' | tr --delete '\r' | sort) > "$out/outside"
 
 ## Removes every rule file in the repository, because one in a folder would override the shared rules there.
 git --icase-pathspecs rm -r --quiet --ignore-unmatch -- \
   '*.editorconfig' '*.globalconfig' '*.dotsettings' '*.dotsettings.user'
-## A project names this file, so its build stops when the file is missing.
+## A project that names this file fails to build without it.
 git --icase-pathspecs ls-files -z '*codemetricsconfig.txt' | xargs -0 -r -n1 cp "$rules/CodeMetricsConfig.txt"
 mkdir -p .config
 cp "$rules/dotnet-tools.json" .config/dotnet-tools.json
@@ -82,7 +82,7 @@ dotnet jb inspectcode "$SOLUTION" "${jetbrains[@]}" --severity=SUGGESTION "--pro
   --output="$out/unfinished.sarif"
 mv "$out/unfinished.sarif" "$out/inspection.sarif"
 
-## Cleanup edits the files in place, so the diff holds each untidy file. Staging first keeps out the tool versions
+## Cleanup edits the files in place. The diff then shows each untidy file. Staging first keeps out the tool versions
 ## copied above and any file that the build wrote. By default the tool also lays out XML files, such as `app.config` and
 ## `Directory.Build.props`. The limit keeps this check to C#.
 git add --update
