@@ -66,6 +66,8 @@ CANARIES = {
     "canary.py": "# This color is simply wrong.\n",
 }
 
+# A link to a Claude Code session, which is banned in public. A rule can quote it, and the comment quotes a suppression.
+SESSION = re.compile(r"(?:https?://)?claude\.ai/code/session\\?_\w+", re.IGNORECASE)
 # A comment that silences a rule. The comment can cover more than one line.
 MARKER = re.compile(r"(?:<!--\s*|^)vale\s+(?:off|styles?\s+=.*?|[^=<>]+=\s+(?:NO|off))\s*(?=-->|$)")
 # A comment that ends one of those. It isn't a reason for the next one.
@@ -190,7 +192,7 @@ def read_findings(result: Path, tool: str) -> list[Finding]:
             path.replace("\\", "/"),
             alert["Line"],
             alert["Check"],
-            alert["Message"],
+            SESSION.sub("(session link)", alert["Message"]),
             alert["Severity"],
             " ".join(alert["Match"].split()) or alert["Message"],
         )
@@ -224,7 +226,7 @@ def read_verdict(out: Path) -> Verdict:
         list((Counter(read_findings(out / f"{side}-unmarked.json", FILES)) - Counter(seen)).elements())
         for side, seen in (("base", base), ("head", head))
     )
-    diff = CODE_SPAN.sub(lambda span: span[0].replace("<!--", ""), END.sub("", read(out / "changes.diff")))
+    diff = CODE_SPAN.sub(lambda span: span[0].replace("<!--", ""), END.sub("", SESSION.sub("(session link)", read(out / "changes.diff"))))
     change = Change(
         read_moves(out),
         parse_suppressions(diff, lambda path: MARKER),

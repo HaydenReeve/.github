@@ -1,8 +1,7 @@
 # A line that says Claude wrote the text, or a link to the session that wrote it. Set `attribution.pr` to turn off Claude
 # Code's own footer at the source. Image badges, `Co-Authored-By` trailers, and `Claude-Session` trailers pass.
-# The message leaves out the match, because the Prose quality check posts it in public, and a session link is banned there.
 extends: existence
-message: "Remove the footer or link that credits a Claude Code session."
+message: "Remove the '%s' footer."
 level: error
 ignorecase: true
 scope: raw

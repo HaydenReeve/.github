@@ -7,13 +7,15 @@ level: warning
 ignorecase: true
 scope: sentence
 tokens:
-  # This pattern skips a relative clause, such as "a file that is never shared".
-  - '(?<!\b(?:that|which|who) )(?:(?:is|are|was|were) (?:not|never(?: \w+ly)?)|(?:has|have) (?:not|never) been|(?:isn|aren|wasn|weren)[''’]t|(?:hasn|haven)[''’]t been|(?:will (?:not|never)|won[''’]t) be) (?:sent|uploaded|collected|shared|transmitted|stored)'
+  # This pattern skips a relative clause, such as "a file that is never shared". A past tense needs "never", because
+  # "was not sent" reports what happened.
+  - '(?<!\b(?:that|which|who) )(?:(?:is|are) (?:not|never(?: \w+ly)?)|\w+[''’](?:s|re) (?:not|never)|isn[''’]t|aren[''’]t|(?:was|were) never|(?:has|have) never been|(?:will (?:not|never)|won[''’]t) be) (?:sent|uploaded|collected|shared|transmitted|stored)'
   # The same promise with "nothing" or "no data".
-  - '\b(?:nothing|no (?:\w+ )?(?:data|information|files?|saves?|telemetry)) (?:(?:is|are|was|were|gets|will be|has been|have been) )?(?:ever )?(?:sent|uploaded|collected|shared|transmitted|stored|leaves? (?:your|the|this) (?:PC|computer|machine|device))'
+  - '\b(?:nothing|no (?:\w+ )?(?:data|information|telemetry)) (?:(?:is|are|was|were|gets|will be|has been|have been) )?(?:ever )?(?:sent|uploaded|collected|shared|transmitted|stored|leaves? (?:your|the|this) (?:PC|computer|machine|device))\b'
   # The active voice. "Never send" and "do not send" alone are instructions. So "never send" needs "we", "they",
   # "files", or "data" before it, and "do not send" needs "we" or "they".
-  - '(?:does not|doesn[''’]t|will not|won[''’]t|will never|(?:we|they) (?:do not|don[''’]t)|(?:we|they|files|data) never) (?:send|collect|upload|share|transmit|store)\b'
-  - 'never (?:sends|collects|uploads|shares|transmits|stores)'
-  # "Do not leave" alone is an instruction here too.
-  - '(?:never leaves?|(?:does not|doesn[''’]t|will not|won[''’]t|(?:files|saves|data) (?:do not|don[''’]t)) leave) (?:your|the|this) (?:PC|computer|machine|device)'
+  - '(?:does not|doesn[''’]t|will not|won[''’]t|will never|we[''’]ll (?:never|not)|(?:we|they) (?:do not|don[''’]t)|(?:we|they|files|data) never) (?:send|collect|upload|share|transmit)\b'
+  - 'never (?:sends|collects|uploads|shares|transmits)'
+  - 'never leaves? (?:your|the|this) (?:PC|computer|machine|device)'
+  # These need the end of a clause, which passes "does not leave the device in a broken state".
+  - '(?:does not|doesn[''’]t|will not|won[''’]t|(?:files|saves|data) (?:do not|don[''’]t)) leave (?:your|the|this) (?:PC|computer|machine|device)(?=[.,;:!?)]|$| and\b| or\b)'

@@ -224,3 +224,23 @@
   rule: NegativePolarity.yml
   input: Do not leave the machine on overnight, and do not store a password here.
   want: ''
+- name: flags a contraction of "is"
+  rule: NegativePolarity.yml
+  input: It’s not stored.
+  contains: It’s not stored
+- name: flags what "we'll" never send
+  rule: NegativePolarity.yml
+  input: We'll never share your data.
+  contains: We'll never share
+- name: passes a report of what happened
+  rule: NegativePolarity.yml
+  input: The request was not sent, and the file hasn't been uploaded.
+  want: ''
+- name: passes what a program does with files or states
+  rule: NegativePolarity.yml
+  input: Git does not store empty directories, and the installer does not leave the device in a broken state.
+  want: ''
+- name: passes a condition on a file
+  rule: NegativePolarity.yml
+  input: No file is uploaded until you press Save.
+  want: ''
