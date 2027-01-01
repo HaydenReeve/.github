@@ -45,7 +45,6 @@ from leaks import DEPENDABOT
 # A finding in a file of the repository, or in the title or description of a pull request or an issue.
 FILES, PULL = "files", "pull"
 TITLE, DESCRIPTION = "title.md", "description.md"
-# The owner's team, in GitHub's words.
 TEAM = ("OWNER", "MEMBER", "COLLABORATOR")
 AI = re.compile(
     r"claude\.ai/code/session_|chatgpt\.com/codex/(?:cloud/)?tasks|\(aider\) <|"
