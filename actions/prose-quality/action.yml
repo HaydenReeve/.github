@@ -1,5 +1,5 @@
 name: Prose quality
-description: Fails a pull request that introduces an error or a warning in its text. On an issue, only comments.
+description: Fails a pull request that introduces an error or a warning in its text. It only advises an outside person who names no AI, and only comments on an issue.
 
 runs:
   using: composite
@@ -83,6 +83,7 @@ runs:
         export PATH="$out:$PATH"
         ## The event holds the title and the description from when it happened, and a second run of the job keeps it.
         gh api "repos/$GITHUB_REPOSITORY/pulls/$PULL" > "$out/api.json"
+        gh api --paginate --slurp "repos/$GITHUB_REPOSITORY/pulls/$PULL/commits?per_page=100" > "$out/commits.json"
         git worktree add --quiet --detach "$out/head" HEAD
         git worktree add --quiet --detach "$out/base" 'HEAD^1'
         ## The repository's own sections go last, so they win. The lines above its first section stay out, because they

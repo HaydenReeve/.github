@@ -20,6 +20,8 @@ COLOUR, LEVERAGE, CARRY = "The color is new.", "You can leverage the tool.", "Th
 # YAML reads the second colon as another key.
 BROKEN = "---\ndescription: Use this: it helps.\n---\n\n"
 SOMEONE, DEPENDABOT = "someone", "dependabot[bot]"
+HOST = "example.com"
+BOTS = (DEPENDABOT, "claude[bot]", "Copilot")
 PIN = ".github/actions/prose-quality/action.yml"
 CHECK_ISSUE, COMMENT_ISSUE = "Check the issue", "Comment on the issue"
 BOT, MARK = "github-actions[bot]", "<!-- prose-quality -->"
@@ -41,15 +43,43 @@ def setUpModule():
 class ProseTests(unittest.TestCase):
     maxDiff = None
 
-    def open(self, base, head, title="Added a page", body="It adds a page.", author=SOMEONE):
-        """Opens a pull request that turns one set of files into another. A stand-in for `gh` gives its text."""
+    def open(
+        self,
+        base,
+        head,
+        title="Added a page",
+        body="It adds a page.",
+        author=SOMEONE,
+        association="OWNER",
+        fork=False,
+        commits=(),
+    ):
+        """Opens a pull request that turns one set of files into another. A stand-in for `gh` gives its text, and its
+        commits as pairs of an author and a message.
+        """
         folder = Path(self.enterContext(tempfile.TemporaryDirectory()))
         (folder / "bin").mkdir()
         (folder / "bin" / "gh").write_text(
-            '#!/usr/bin/env bash\n[ "$*" = "api repos/o/r/pulls/7" ] && cat "$API"\n', newline="\n"
+            '#!/usr/bin/env bash\ncase "$*" in\n"api repos/o/r/pulls/7") cat "$API" ;;\n'
+            '"api --paginate --slurp repos/o/r/pulls/7/commits?per_page=100") cat "$API-commits" ;;\n*) exit 1 ;;\nesac\n',
+            newline="\n",
         )
         (folder / "bin" / "gh").chmod(0o755)
-        (folder / "api").write_text(json.dumps({"title": title, "body": body, "user": {"login": author}}))
+        text = {
+            "title": title,
+            "body": body,
+            "user": {"login": author, "type": "Bot" if author in BOTS else "User"},
+            "author_association": association,
+            "head": {"repo": {"id": 2 if fork else 1}},
+            "base": {"repo": {"id": 1}},
+        }
+        (folder / "api").write_text(json.dumps(text))
+        web = {"name": "GitHub", "email": "noreply@github.com"}
+        signed = [
+            {"commit": {"message": message, "author": dict(zip(("name", "email"), person)), "committer": web}}
+            for person, message in commits
+        ]
+        (folder / "api-commits").write_text(json.dumps([signed[:1], signed[1:]]))
         pull = PullRequest(folder, "prose-quality", folder / "bin", PULL="7", API=(folder / "api").as_posix())
         pull.merge(base, head)
         shutil.copy(self.rules.out / "rules.ini", pull.out)
@@ -224,6 +254,70 @@ class ProseTests(unittest.TestCase):
         self.assertIn(PIN, comment)
         code, new, _ = self.check(old, {"page.md": f"{COLOUR}\n\n{LEVERAGE}\n"}, **text)
         self.assertEqual((code, new[0]), (1, "page.md:3 House.BannedWords"))
+
+    def test_a_stranger_gets_advice(self):
+        """Each mention of an AI here, and each name like one, signs nothing."""
+        page = {"page.md": f"# Page\n\n{COLOUR}\n\n{OFF}\n"}
+        person = ("Claude Dupont", f"claude@{HOST}")
+        honest = "No AI assistance was used. It was not written with AI, and I used Cursor.SetCursor."
+        stranger = {
+            "title": "Changed the color",
+            "body": "It fixes the crash when the Copilot key moves the cursor. Claude Code still opens.",
+            "association": "FIRST_TIME_CONTRIBUTOR",
+            "fork": True,
+            "commits": [(person, f"{honest}\n\nCo-authored-by: Devin Reed <devin@{HOST}>")],
+        }
+        code, new, comment = self.check({}, page, **stranger)
+        self.assertEqual((code, new), (0, ["page.md:3 House.Spelling", "title.md:1 House.Spelling"]), self.log)
+        self.assertEqual(comment, expected("prose_advises"))
+        for name, change in (
+            ("a collaborator", {"association": "COLLABORATOR"}),
+            ("an app that the owner installed", {"fork": False, "author": DEPENDABOT, "association": "CONTRIBUTOR"}),
+        ):
+            with self.subTest(name):
+                self.assertEqual(self.check({}, page, **stranger | change)[0], 1, self.log)
+
+    def test_a_stranger_who_names_an_ai_is_blocked(self):
+        page = {"page.md": f"# Page\n\n{COLOUR}\n"}
+        person = ("Ada", f"ada@{HOST}")
+        bot = ("devin-ai-integration[bot]", "1+devin-ai-integration[bot]@users.noreply.github.com")
+        endless = "made by Claude " * 2000 + "<a@ " + "<" * 30000
+        for signed in (
+            {"author": "claude[bot]"},
+            {"author": "Copilot"},
+            {"commits": [(person, "One"), (("Claude", "noreply@anthropic.com"), "Two")]},
+            {"commits": [(("Cursor Agent", "cursoragent@" + "cursor.com"), "One")]},
+            {"commits": [(bot, "One")]},
+            {"commits": [(("Ada (aider)", f"ada@{HOST}"), "One")]},
+            {"commits": [(person, endless)]},
+            *(
+                {"commits": [(person, f"Added a page\n\n{trailer}")]}
+                for trailer in (
+                    "Co-Authored-By: Claude Opus 5 <noreply@anthropic.com>",
+                    "Co-authored-by: Copilot <1+Copilot@users.noreply.github.com>",
+                    "Co-authored-by: Codex <noreply@openai.com>",
+                    "Co-authored-by: google-labs-jules[bot] <1+google-labs-jules[bot]@users.noreply.github.com>",
+                    "Assisted-by: Claude:claude-opus-5",
+                )
+            ),
+            *(
+                {"body": f"It adds a page.\n\n{footer}"}
+                for footer in (
+                    f"Generated with {CLAUDE})",
+                    f"_Generated by {CLAUDE})_",
+                    "Made with [Cursor](https://cursor.com)",
+                    "*PR created automatically by Jules for task [1](https://jules.google.com/task/1)*",
+                    "[Codex Task](https://chatgpt.com/codex/tasks/task_1)",
+                    "I checked this page. It was written with AI.",
+                    "I used an AI assistant to find this.",
+                    "Written with the help of an AI.",
+                    "AI assistance was used for the tests.",
+                )
+            ),
+        ):
+            with self.subTest(signed):
+                code, _, _ = self.check({}, page, association="NONE", fork=True, **signed)
+                self.assertEqual(code, 1, self.log)
 
     def test_a_repeated_name_shows_its_path(self):
         old = f"{COLOUR}\n"
