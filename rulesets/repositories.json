@@ -9,5 +9,6 @@
   "sts2-ludicrous-speed": { "required_checks": ["Unit tests", "Code quality", "Prose quality"] },
   "sts2-route-planner": { "required_checks": ["Unit tests", "Code quality", "Prose quality"] },
   "sts2-vanilla-plus-ui": { "required_checks": ["Unit tests", "Code quality", "Prose quality"] },
+  "telemetry-receiver": { "required_checks": ["Unit tests", "Code quality", "Prose quality"] },
   "vale-plainsong": { "required_checks": ["Unit tests", "Code quality", "Prose quality"] }
 }
