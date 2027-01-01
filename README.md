@@ -439,7 +439,7 @@ Some text that breaks a rule can still pass, and some old text can block.
 
 - The check pairs findings by file, rule, and flagged text, and it ignores line numbers. A pull request can fix one finding and add another with the same rule and text in the same file, and the check then passes it. A rule about long sentences flags only the first word, so a swap of two long sentences that both start with "The" passes.
 - When a pull request edits the flagged text of an old finding, the finding counts as new. So does a finding that moves to another file, unless Git reads the move as a rename of the whole file.
-- It reads comments only in the file types that [Prose rules](#prose-rules) lists. The only JSON it reads is in the four files that [Prose rules](#prose-rules) names. It doesn't read text in YAML files, comments in PowerShell files, commit messages, or replies to an issue or a pull request.
+- It reads comments only in the file types that [Prose rules](#prose-rules) lists. The only JSON it reads is a file named `eng.json`. It doesn't read text in YAML files, comments in PowerShell files, commit messages, or replies to an issue or a pull request.
 - `House.NegativePolarity` looks for a few forms of send, collect, upload, share, and transmit, and for forms such as `is not stored`, and can't tell what their subject is. It flags `the thread does not share memory`, and a condition such as `if the data is not sent, retry`. It passes `we collect no data`, `your data was not sent`, and `your saves are never edited`. It doesn't read code comments.
 - A `vale` marker in any string of an `eng.json` file can silence the whole file. A marker that writes its `<!--`, or the space after it, as an escape such as `\u003c` hides findings, and the comment says nothing.
 - Text that a pull request adds to a file that `.vale.ini` already exempts passes, and the comment doesn't list it.
@@ -456,7 +456,9 @@ Some text that breaks a rule can still pass, and some old text can block.
 
 It reads comments in `.cpp`, `.cs`, `.css`, `.h`, `.js`, `.lua`, `.mjs`, `.py`, `.ts`, and `.tsx` files. Its own `House` style checks Australian spelling, banned words, vague verbs, clauses such as "nobody asked for", slashes, em dashes, and footers that say Claude wrote the text.
 
-In Markdown and `eng.json`, the `House` style also flags some promises about data that are worded as what doesn't happen, such as `your files are never sent`. A file named `eng.json` stores the English text of a mod. The package checks each string in that file with the `House` style alone. In a file named `manifest.json`, `plugin.json`, or `workshop.json`, it checks each `title`, `description`, and `changeNote` the same way. Other JSON files stay unread.
+In Markdown and `eng.json`, the `House` style also flags some promises about data that are worded as what doesn't happen, such as `your files are never sent`.
+
+A file named `eng.json` stores the English text of a mod. The package checks each string in that file with the `House` style alone. In a file named `manifest.json`, `plugin.json`, or `workshop.json`, it checks each `title`, `description`, and `changeNote` the same way. Other JSON files stay unread.
 
 The package also switches on rules from 12 public packages, and runs [Plainsong](https://github.com/HaydenReeve/vale-plainsong) on Markdown.
 
