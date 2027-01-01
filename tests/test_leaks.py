@@ -32,6 +32,7 @@ SPACED_TOKEN = "np" + "m_k3v9x2m7q4w8r1t6y5u0p3a7s2d9f4g8h1j6"
 TILDE_TOKEN = "zKd8Q" + "~x3Vw9Lm~q7Rt2Yp5Nc8Jf4Hb6Gs1Da0Ek"
 DOTTED_TOKEN = "SG" + ".x3Vw9Lm4q7Rt2Yp5Nc8Jf4.Hb6Gs1Da0EkUz3Wv8Xo5Mi2Pl9Qr7Tn4By6Cd1Fe0Ga"
 KEY_HEADER = "-----BEGIN PRIVATE" + " KEY-----"
+KEY_FOOTER = KEY_HEADER.replace("BEGIN", "END")
 TERM = "Zanzibarkley"
 USER, MACHINE, NAME, ADDRESS = "wrenlogin", "WRENBOX-77", "Wren Okonkwo", "wren@okonkwo" + ".example"
 HANDLE = "WrenOkonkwo"
@@ -424,6 +425,7 @@ class PullRequestTests(RepositoryTest):
         )
         self.assertIn("1. Revoke each credential first.", comment)
         self.assertIn("2. Find each numbered file.", comment)
+        self.assertIn("use `--first-parent`", comment)
 
     def test_a_clean_pull_request_passes_beside_an_old_leak(self):
         self.git("switch", "-q", "main")
@@ -450,9 +452,9 @@ class PullRequestTests(RepositoryTest):
         self.assertIn(f"  - Commit <code>{merge}</code>, <code>file 1:1</code>", comment)
 
     def test_the_first_line_of_a_private_key_is_no_leak(self):
-        quote = f"The guide says why this line in a file is a leak, and what to do about it:\n{KEY_HEADER}"
+        quote = f"The guide says why this line in a file is a leak, and what to do about it:\n{KEY_HEADER}\n" * 2
         self.commit(f"Added a page\n\n{quote}", {"page.md": f"one\n{KEY_HEADER}\n"})
-        self.commit(f"Changed the page\n\n{quote}", {"page.md": f"two\n{KEY_HEADER}\n"})
+        self.commit(f"Changed the page\n\n{quote}", {"page.md": f"two\n{KEY_HEADER}\n{quote}"})
         passes, comment = self.check(description=quote)
         self.assertTrue(passes, comment)
 
@@ -573,6 +575,28 @@ class ScanTests(RepositoryTest):
             self.scan(commit), [("credential", commit[:7], name.replace("\t", "?"), 1) for name in names]
         )
 
+    def test_finds_each_new_private_key(self):
+        """New content of a private key is a finding, and other text below a first line isn't."""
+        first, second, third = (
+            f"{line * 4}\n{line[:20]}\n" for line in ("q7Rt2Yp5Nc8Jf4Hb", "Zk3Wv8Xo5Mi2Pl9Q", "Ua6Cd1Fe0Gs7Tn4B")
+        )
+        header, footer = (line.replace("PRIVATE", "PUBLIC") for line in (KEY_HEADER, KEY_FOOTER))
+        edits = (
+            ("added", f"one\n{KEY_HEADER}\n{first}{KEY_FOOTER}\n", 2),
+            ("replaced", f"one\n{KEY_HEADER}\n{second}{KEY_FOOTER}\n", 3),
+            ("put before another", f"one\n{KEY_HEADER}\n{third}{KEY_FOOTER}\n{KEY_HEADER}\n{second}{KEY_FOOTER}\n", 3),
+            ("left alone", f"two\n{KEY_HEADER}\n{third}{KEY_FOOTER}\n{first}", None),
+            ("made public", f"{header}\n\n{first}{footer}\n", None),
+            ("made private", f"{KEY_HEADER}\n\n{second}{KEY_FOOTER}\n", 3),
+            ("cut off below another", f"{header}\n{third}{footer}\n{KEY_HEADER}\n{first}", 6),
+            ("taken out", f"{KEY_HEADER}\n", None),
+            ("followed by a hash", f"{KEY_HEADER}\n{'0a' * 32}\n", None),
+        )
+        for name, content, line in edits:
+            with self.subTest(key=name):
+                sha = self.commit(name, {"key.pem": content})
+                self.assertEqual(self.scan("HEAD^..HEAD"), [("credential", sha, "key.pem", line)] if line else [])
+
     def test_scans_a_log_as_text(self):
         self.commit("Added a log", {"log.txt": "one\n" * 5000})
         sha = self.commit("Changed the log", {"log.txt": "one\n" * 5000 + f"\0 {TOKEN}\n"})
@@ -606,15 +630,21 @@ class ScanTests(RepositoryTest):
         )
 
     def test_reads_a_merge_of_three_branches(self):
+        """The command that the comment gives for a numbered file lists the same files as the scan."""
         tips = []
         for name in ("x", "y", "z"):
             self.git("switch", "-qc", name, "main")
             self.commit(name, {f"{name}.txt": f"{name}\n"})
             tips += ["-p", name]
-        self.stage({"leak.txt": f"{PROFILE}\n{TOKEN}\n"})
+        name = f"{EMAIL}.txt"
+        self.stage({"leak.txt": f"{PROFILE}\n{TOKEN}\n", name: f"{DRIVE}\n"})
         self.git("update-ref", "refs/heads/octopus", self.git("commit-tree", self.git("write-tree"), *tips, "-m", "m"))
-        leaks = [(rule, line) for rule, _, place, line in self.scan("main..octopus") if place == "leak.txt"]
+        scan = self.scan("main..octopus")
+        leaks = [(rule, line) for rule, _, place, line in scan if place == "leak.txt"]
         self.assertCountEqual(leaks, [("profile-path", 1), ("credential", 2)])
+        numbered = next(leak for leak in scan if leak[0] == "drive-path")
+        listed = self.git("show", "--first-parent", "--format=", "--name-only", "octopus").splitlines()
+        self.assertEqual(numbered[2], f"file {listed.index(name) + 1}")
 
 
 class CommentTests(unittest.TestCase):

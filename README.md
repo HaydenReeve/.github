@@ -279,7 +279,7 @@ Each run posts one comment, and later runs update it. A pull request from a fork
 
 A rule can match text that isn't a leak, such as the SSH address of a Git remote, or a web route with a user's name. Reword the text.
 
-If the `credential` rule matches text that isn't a secret, you can instead add an allowlist entry to [`.githooks/gitleaks.toml`](.githooks/gitleaks.toml). A repository's check reads the entry once it calls a version that has it. Its hooks read the entry once you copy the file into its `.githooks/` folder.
+If gitleaks matches text that isn't a secret, you can instead add an allowlist entry to [`.githooks/gitleaks.toml`](.githooks/gitleaks.toml). A repository's check reads the entry once it calls a version that has it. Its hooks read the entry once you copy the file into its `.githooks/` folder.
 
 ### Use it
 
