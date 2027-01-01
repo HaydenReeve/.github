@@ -26,7 +26,7 @@ Each check names what to fix. On a pull request from a fork, open the check and 
 
 - On your first pull request, the checks wait until I start them. You don't need to do anything.
 - All unit tests must pass. Most other problems block only when your pull request adds them.
-- The prose check reads Markdown, `eng.json` files, code comments, and your pull request's title and description. It wants plain words and Australian spelling. If you don't use AI, it only advises you, and it never blocks your pull request.
+- The prose check reads Markdown, `eng.json` files, code comments, and your pull request's title and description. It wants plain words and Australian spelling. If you work from a fork and no AI helped you, its findings are only advice.
 - The leak guard looks for email addresses, file paths from your computer, passwords, and keys. It reads every commit, so deleting a leak in a later commit isn't enough. The report shows how to fix it.
 - To keep your own email address private, commit with your [GitHub `noreply` address](https://docs.github.com/en/account-and-profile/setting-up-and-managing-your-personal-account-on-github/managing-email-preferences/setting-your-commit-email-address).
 

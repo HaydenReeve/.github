@@ -1,5 +1,5 @@
 name: Prose quality
-description: Fails a pull request that introduces an error or a warning in its text. It only advises an outside person, and only comments on an issue.
+description: Fails a pull request that introduces an error or a warning in its text. It only advises an outside person who names no AI, and only comments on an issue.
 
 runs:
   using: composite

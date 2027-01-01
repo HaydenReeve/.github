@@ -45,16 +45,17 @@ from leaks import DEPENDABOT
 # A finding in a file of the repository, or in the title or description of a pull request or an issue.
 FILES, PULL = "files", "pull"
 TITLE, DESCRIPTION = "title.md", "description.md"
-# The authors whose issues the check reads.
+# The owner's team, in GitHub's words.
 TEAM = ("OWNER", "MEMBER", "COLLABORATOR")
 AI = re.compile(
-    r"\b(?:noreply@anthropic|(?:noreply|codex)@openai|cursoragent@cursor)\.com\b|chatgpt\.com/codex/(?:cloud/)?tasks|"
-    r"\b(?:claude|copilot|cursor|devin|gemini|chatgpt-codex|google-labs-jules)[\w-]*\[bot\]|"
-    r"\bAI[- ](?:coding )?(?:assistance|assisted|generated|helped)\b|"
-    r"\b(?:I used|(?i:(?:authored|assisted|created|generated|made|prepared|written)[- ](?:\w+ )?(?:by|using|with)))\b"
-    r"\W{1,4}(?:(?:an|the help of|GitHub) )?"
-    r"(?:(?:AI|[Aa]ider|Amp|ChatGPT|Codex|Copilot|Cursor|Gemini|[Oo]pen[Cc]ode)\b|"
-    r"(?:Claude|Devin|Jules)\b(?!.*<\S+@))"
+    r"claude\.ai/code/session_|chatgpt\.com/codex/(?:cloud/)?tasks|\(aider\) <|"
+    r"<(?:[\w+-]{0,40}(?:claude|copilot|cursor|devin|gemini|codex|jules)[\w-]{0,40}\[bot\]@|(?:noreply|claude)@anthropic|"
+    r"(?:noreply|codex)@openai|cursoragent@cursor|amp@ampcode|(?:\d{1,12}\+)?[Cc]opilot@|81847\+claude@)|"
+    r"(?i:(?<!\bno )(?<!\bnot )(?<!n.t )(?<!\bwithout ))(?<![^\W_])(?:AI[- ](?:coding )?(?:assistance|assisted|helped)\b|"
+    r"(?:(?:I|[Ww]e) used|(?i:(?:authored|assisted|created|generated|made|prepared|written)[- ](?:\w{1,20} )?(?:by|using|with)))\b"
+    r"\W{1,4}(?:the help of |help from )?(?:an |GitHub )?"
+    r"(?:(?:AI|[Aa]ider|ChatGPT|Codex|[Cc]opilot|Cursor|Gemini|[Oo]pen[Cc]ode)\b(?!\.\w)|"
+    r"(?:Amp|[Cc]laude|Devin|Jules)\b(?![^<\n]{0,99}<[^\s<>@]{1,99}@)))"
 )
 # These files decide what the check reads, and which rules it applies.
 OWN_FILES = (
@@ -247,23 +248,24 @@ def read_verdict(out: Path) -> Verdict:
 
 
 def only_advises(out: Path) -> bool:
-    """Tells whether a person outside the team wrote the pull request without an AI. Only the team, and the apps it
-    installs, can open one without a fork.
+    """Tells whether a person outside the team wrote the pull request without an AI. The team, and the apps it installs,
+    work without a fork.
 
-    `AI` matches what an AI tool writes when it signs a commit or a description. Claude, Devin, and Jules are people's
-    names too, so in a line with an email address, the address decides.
+    `AI` matches how an AI signs a commit or a description, and how people say that one helped. Amp, Claude, Devin, and
+    Jules are people's names too, so in a line with an email address, the address decides. A stranger chooses this text,
+    so each part of `AI` that repeats has a limit, and no text can hang the check.
     """
     pull = json.loads(read(out / "api.json"))
     fork = (pull["head"]["repo"] or {}).get("id") != pull["base"]["repo"]["id"]
-    if not fork or pull["author_association"] in TEAM:
+    if not fork or pull["author_association"] in TEAM or pull["user"]["type"] == "Bot":
         return False
     signed = [pull["body"] or ""]
-    if pull["user"]["type"] == "Bot":
-        signed += [f"Authored by {pull['user']['login']}"]
     for commit in (each["commit"] for page in json.loads(read(out / "commits.json")) for each in page):
         people = (commit["author"], commit["committer"])
         signed += [commit["message"], *(f"Authored by {person['name']} <{person['email']}>" for person in people)]
-    return not AI.search("\n".join(signed))
+    if named := AI.search("\n".join(signed)):
+        print(f"An AI helped, because the pull request says {named[0]!r}.")
+    return not named
 
 
 def placed(finding: Finding) -> Finding:
@@ -317,8 +319,8 @@ def markdown(verdict: Verdict | None, context: Context, error: str = "", advises
             "request from Dependabot."
         ),
         (
-            "- In a pull request from a fork, nothing here blocks a person outside the team. It blocks when a commit or "
-            "the description names an AI that helped, such as in a `Co-Authored-By` line, or when an AI opened it."
+            "- In a pull request from a fork, findings don't block a person outside the team. They do when a commit or "
+            "the description names an AI that helped, such as in a `Co-Authored-By` line, or when a bot opened it."
         ),
         (
             "- Each badge shows the total for the repository, the title, and the description, then any change from the base "

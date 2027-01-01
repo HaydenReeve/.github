@@ -383,15 +383,15 @@ A pull request that changes a Markdown file gets one comment, and later runs upd
 
 ### Advise people outside the team
 
-The check blocks the team and AI tools, and only advises everyone else. A newcomer's words never stop their contribution.
+The check blocks the team and pull requests that an AI helped with, and only advises everyone else, because the rules are mainly for AI.
 
-A person is outside the team when their pull request comes from a fork and they aren't the owner, a member, or a collaborator. The check still blocks when an AI opened the pull request, or when one signed it in one of these places:
+A person is outside the team when their pull request comes from a fork and they aren't the owner, a member, or a collaborator. The check still blocks when a bot opened the pull request, or when an AI appears in one of these places:
 
 - The author or the committer of a commit, such as `Claude <noreply@anthropic.com>` or `devin-ai-integration[bot]`.
 - A line in a commit message or the description, such as `Co-Authored-By: Copilot <…>`, or `Assisted-by: Claude`, or a footer that says which tool generated the text. A plain sentence counts too, such as `I used AI for the tests` or `Written with the help of Claude`.
-- A link in the description to a Codex task.
+- A link to a Codex task or a Claude Code session.
 
-The check knows Aider, Amp, ChatGPT, Claude, Codex, Copilot, Cursor, Devin, Gemini, Jules, and OpenCode. Dependabot isn't an AI.
+The check knows Aider, Amp, ChatGPT, Claude, Codex, Copilot, Cursor, Devin, Gemini, Jules, and OpenCode. Dependabot isn't an AI. The job log quotes the text that named one.
 
 ### Exempt text that must not change
 
@@ -453,11 +453,11 @@ Some text that breaks a rule can still pass, and some old text can block.
 
 - The check pairs findings by file, rule, and flagged text, and it ignores line numbers. A pull request can fix one finding and add another with the same rule and text in the same file, and the check then passes it. A rule about long sentences flags only the first word, so a swap of two long sentences that both start with "The" passes.
 - When a pull request edits the flagged text of an old finding, the finding counts as new. So does a finding that moves to another file, unless Git reads the move as a rename of the whole file.
-- It reads comments only in the file types that [Prose rules](#prose-rules) lists. The only JSON it reads is a file named `eng.json`. It doesn't read text in YAML files, comments in PowerShell files, commit messages, or replies to an issue or a pull request.
+- It reads comments only in the file types that [Prose rules](#prose-rules) lists. The only JSON it reads is a file named `eng.json`. It doesn't read text in YAML files, comments in PowerShell files, or replies to an issue or a pull request, and it reads commit messages only to find an AI.
 - `House.NegativePolarity` looks for a few forms of send, collect, upload, share, and transmit, and for forms such as `is not stored`, and can't tell what their subject is. It flags `the thread does not share memory`, and a condition such as `if the data is not sent, retry`. It passes `we collect no data`, `your data was not sent`, and `your saves are never edited`. It doesn't read code comments.
 - A `vale` marker in any string of an `eng.json` file can silence the whole file. A marker that writes its `<!--`, or the space after it, as an escape such as `\u003c` hides findings, and the comment says nothing.
 - Text that a pull request adds to a file that `.vale.ini` already exempts passes, and the comment doesn't list it.
-- It finds an AI only by what the AI or its user writes. An AI that signs nothing passes as a person. `Written by Claude Dupont` counts as an AI in a sentence, and not in a line with an email address.
+- The check finds an AI only by what the AI or its user writes. An AI that signs nothing passes as a person. `Written by Claude Dupont` counts as an AI in a sentence, and as a person in a line with an email address. A commit that the team adds to a stranger's branch counts too, and GitHub lists only the first 250 commits.
 - A check that can't finish fails for everyone.
 - When a pull request mends front matter or an `eng.json` that Vale couldn't read, an old fault inside it counts as new.
 - It counts the words of a reason, and can't tell a good one from a bad one. The comment lists each reason for you to judge.
