@@ -188,7 +188,7 @@ def lint(out: Path) -> None:
         for path in (out / side).rglob("*"):
             if path.is_file() and not path.is_symlink():
                 old = path.read_bytes().decode("utf-8", "surrogateescape")
-                if (new := without_markers(old)) != old:
+                if (new := without_markers(old).replace("[sic]", "[-sic]")) != old:
                     path.write_bytes(new.encode("utf-8", "surrogateescape"))
         run_vale(out, side, "files.ini", f"{side}-unmarked.json")
 

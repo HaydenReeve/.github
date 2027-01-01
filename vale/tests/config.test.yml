@@ -253,3 +253,61 @@
   input: |
     # Your files are never sent.
   want: ''
+- name: exempts only the sentence that [sic] follows
+  input: |
+    The behavior came first. The `behavior` of v1.2 is
+    a behavior. [sic] The behavior came last.
+
+    Its behavior came first.
+    It says "The behavior changed." [sic]
+
+    - A behavior
+    - Another behavior [sic]
+    - The last behavior
+  want: |
+    1:5:House.Spelling:Use Australian spelling: 'behaviour' instead of 'behavior'.
+    2:23:House.Spelling:Use Australian spelling: 'behaviour' instead of 'behavior'.
+    4:5:House.Spelling:Use Australian spelling: 'behaviour' instead of 'behavior'.
+    7:5:House.Spelling:Use Australian spelling: 'behaviour' instead of 'behavior'.
+    9:12:House.Spelling:Use Australian spelling: 'behaviour' instead of 'behavior'.
+- name: exempts a sentence that [sic] follows in a comment
+  format: py
+  input: |
+    # The behavior came first. The behavior
+    # of it changed [sic].
+    x = 1  # The behavior came last.
+  want: |
+    1:7:House.Spelling:Use Australian spelling: 'behaviour' instead of 'behavior'.
+    3:14:House.Spelling:Use Australian spelling: 'behaviour' instead of 'behavior'.
+- name: exempts a quote, a heading, and a table cell that [sic] follows
+  input: |
+    The behavior came first. **The behavior.** [sic]
+
+    “Loading behavior...” [sic] The behavior came last.
+
+    | The behavior | Its name |
+    | --- | --- |
+    | One behavior [sic] | Another behavior |
+
+    ## The behavior [sic]
+  want: |
+    1:5:House.Spelling:Use Australian spelling: 'behaviour' instead of 'behavior'.
+    3:33:House.Spelling:Use Australian spelling: 'behaviour' instead of 'behavior'.
+    5:7:House.Spelling:Use Australian spelling: 'behaviour' instead of 'behavior'.
+    7:32:House.Spelling:Use Australian spelling: 'behaviour' instead of 'behavior'.
+- name: reads the text after an example of [sic]
+  input: |
+    ```markdown
+    The behavior changed. [sic] It changed.
+    ```
+
+    The `behavior [sic]` example ends. The behavior came last.
+  want: |
+    5:40:House.Spelling:Use Australian spelling: 'behaviour' instead of 'behavior'.
+- name: has no effect when [sic] follows nothing
+  input: |
+    The behavior changed.
+
+    [sic]
+  want: |
+    1:5:House.Spelling:Use Australian spelling: 'behaviour' instead of 'behavior'.

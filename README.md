@@ -397,9 +397,15 @@ The check knows Aider, Amp, ChatGPT, Claude, Codex, Copilot, Cursor, Devin, Gemi
 
 ### Exempt text that must not change
 
-You can exempt whole files, or a passage in one.
+You can exempt whole files, a passage in one, or a sentence.
 
 For whole files, such as a folder of quotes or a licence notice, add a section to the `.vale.ini` at the root of your repository. [Change a rule](#change-a-rule) shows how. The check reads the sections, and ignores the lines above the first one.
+
+To exempt a sentence that you quote word for word, write `[sic]` after it. Each `[sic]` covers the one sentence before it, and the check reads the next one as usual. This works in Markdown, in a comment in code, in a title, and in a description. The comment on the pull request lists what it hides in a file.
+
+```markdown
+The button says "Pick a color." [sic] It opens the colour picker.
+```
 
 To exempt a passage, put it between two comments, and give the reason in three words or more. The reason goes in a second comment on the same line, or directly above.
 
@@ -465,6 +471,7 @@ Some text that breaks a rule can still pass, and some old text can block.
 - The check finds an AI only by what the AI or its user writes, commit messages included. An AI that signs nothing passes as a person. `Written by Claude Dupont` counts as an AI in a sentence, and as a person in a line with an email address. A commit that the team adds to a stranger's branch counts too, and GitHub lists only the first 250 commits.
 - A check that can't finish fails for everyone.
 - When a pull request mends front matter or an `eng.json` that Vale couldn't read, an old fault inside it counts as new.
+- A sentence starts after a full stop, a question mark, or an exclamation mark, so `e.g.` also starts one. So does a line that begins with a number, a list marker, or a `>`. `[sic]` then exempts only what comes after it, and it exempts nothing longer than 400 characters or in front matter. A rule that reads the whole file, such as `House.AttributionFooter`, ignores `[sic]`.
 - It counts the words of a reason, and can't tell a good one from a bad one. The comment lists each reason for you to judge.
 - A suppression needs a reason even where Vale ignores it, such as inside a block of example code or a string. Backticks mark an example, which needs none.
 - The check deletes a cloud session's footer only from the end of text that the repository's owner posted, and never from a comment. If GitHub refuses the edit, the footer counts as an error.
