@@ -2,7 +2,7 @@ name: House
 
 on:
   pull_request:
-  ## A version tag needs `House tests` on its commit, so the job runs on `main` too.
+  ## A version tag needs `House tests` on its commit. That is why the job runs on `main` too.
   push:
     branches: [main]
     tags:

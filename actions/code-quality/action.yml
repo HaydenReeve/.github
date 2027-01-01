@@ -28,8 +28,8 @@ runs:
       shell: bash
       run: echo "::remove-matcher owner=csc::"
 
-    ## A pull request's merge commit has the base branch as its first parent. The two then differ only by the pull
-    ## request's own changes.
+    ## A pull request's merge commit has the base branch as its first parent. Only the pull request's own
+    ## changes are then between them.
     - name: Check
       id: check
       shell: bash

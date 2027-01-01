@@ -4,8 +4,8 @@ description: Fails a pull request that introduces an error or a warning in its t
 runs:
   using: composite
   steps:
-    ## A pull request's merge commit has the base branch as its first parent. The two then differ only by the pull
-    ## request's own changes.
+    ## A pull request's merge commit has the base branch as its first parent. Only the pull request's own
+    ## changes are then between them.
     - name: Find the changes
       if: github.event_name != 'issues'
       shell: bash
@@ -93,7 +93,7 @@ runs:
         fi
         python3 "$GITHUB_ACTION_PATH/../../src/prose.py" lint
 
-    ## Applies the gate. It runs after any failed step too, so the comment never shows an older result.
+    ## Applies the gate. It runs after any failed step too. Otherwise the comment could show an older result.
     - name: Report
       id: report
       if: ${{ !cancelled() && github.event_name != 'issues' }}
@@ -111,7 +111,7 @@ runs:
         path: ${{ steps.report.outputs.comment != 'false' && format('{0}/prose-quality/comment.md', runner.temp) || '' }}
         delete: ${{ steps.report.outputs.comment == 'false' }}
 
-    ## The event holds the text from when it happened, and a second run of the job keeps it.
+    ## The event contains the text from when it happened, and a second run of the job keeps it.
     - name: Check the issue
       if: github.event_name == 'issues'
       shell: bash

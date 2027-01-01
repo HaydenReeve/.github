@@ -14,7 +14,7 @@ third:
 
 A CI runner has no denylist, and its user is not a person. So ci mode doesn't need a
 denylist, and it skips the identity rule. A push straight to a URL or a path has no
-remote-tracking refs to exclude, so the guard then scans every commit that leads to the
+remote-tracking refs to exclude. The guard then scans every commit that leads to the
 pushed ref.
 
 .NOTES
@@ -128,12 +128,12 @@ function Get-BrokenRule([string]$Text) {
 <#
 .DESCRIPTION
 Tests each line of a text against the rules, and keeps the text for the credential scan.
-A text is a commit's message, the pull request's text, the name of a branch or a file, or
-the lines that a commit adds to one place in a file.
+A text is a commit's message, the pull request's text, or the name of a branch or a file.
+It can also be the lines that a commit adds to one place in a file.
 
-A source has its Text, the Place to print, and the number of its first Line there. A
-source of lines from a file also has File, the file's path. A source for a file's name
-also has Names, the place that a leak in it hides, and Number, the text to print there.
+A source has its Text, the Place to print, and the number of its first Line there. Lines
+from a file also have File, the file's path. The name of a file also has Names, the place
+that a leak in it hides, and Number, the text to print there.
 #>
 function Add-Source([hashtable]$Source) {
     $sources.Add($Source)
@@ -157,8 +157,8 @@ function Add-Finding([string]$Rule, [hashtable]$Source, [int]$Index) {
 
 <#
 .DESCRIPTION
-Gives a file's name without the quotes that Git puts around a name that holds a backslash,
-a quote, or a control character.
+Gives a file's name without the quotes that Git puts around a name that contains a
+backslash, a quote, or a control character.
 #>
 function ConvertFrom-GitName([string]$Name) {
     $Name -match '^"(.*)"$' ? [regex]::Unescape($Matches[1]) : $Name
@@ -195,8 +195,8 @@ Scans the added lines and the new file names of a diff from Get-Diff. Git lists 
 changed file with its status before the first hunk. A renamed file has two names, and the
 last one is new.
 
-Git leaves out a path's first slash, so a profile path gets it back. The exact case and
-the folder after it keep users/models.py and home/index.html clean. Git ends a name that
+Git leaves out a path's first slash, and this puts it back in a profile path. The exact
+case and the folder after it keep users/models.py and home/index.html clean. Git ends a name that
 contains a space with a tab.
 #>
 function Test-Diff([string[]]$DiffLines, [string]$Prefix) {
@@ -239,8 +239,8 @@ function Test-Diff([string[]]$DiffLines, [string]$Prefix) {
 
 <#
 .DESCRIPTION
-Gives the changed files and the changed lines of a diff. PowerShell splits a
-command's output at a lone carriage return, so git writes the diff to a file. It runs
+Gives the changed files and the changed lines of a diff. PowerShell splits a command's
+output at a carriage return without a line feed, so git writes the diff to a file. It runs
 in the empty repository, because in a working folder it can read a staged file from
 disk, with other line endings.
 #>
@@ -269,16 +269,16 @@ function Test-Commit([string]$Sha) {
 <#
 .DESCRIPTION
 Runs gitleaks once over every text, and adds a finding for each credential. Each text is
-a file of its own in one new commit. Some rules read a file's folder or its extension, so
-a file's path stays, with ? for a quote, a backslash, or a control character.
+a file of its own in one new commit. A file keeps its path, because some rules read its
+folder or its extension. A ? replaces a quote, a backslash, or a control character.
 
 Gitleaks finds some credentials only between spaces or quotes, and not in a name such as
 <credential>.txt. So each other text comes again twice with spaces in place of
-punctuation. The first copy keeps the characters that many credentials hold. The second
-keeps everything inside a word, for a credential with dots or slashes.
+punctuation. The first copy keeps the characters that are common in credentials. The second
+keeps everything inside a word, because a credential can have dots or slashes.
 
 When a scan stops early, gitleaks can still exit with 0 and only log an error. So the last
-file holds a made-up credential, and a scan that misses it didn't finish.
+file contains a made-up credential, and a scan that misses it didn't finish.
 #>
 function Test-Credential {
     $end = [guid]::NewGuid()
@@ -318,7 +318,7 @@ function Test-Credential {
 Points Git and gitleaks at an empty repository that borrows the original's objects. A
 setting, an attribute, or a .gitleaksignore file can hide text from a scan or change how
 it looks, and none of them reaches this repository. The commits to scan are under
-refs/new, and the ones to leave out are under refs/old.
+`refs/new`, and the ones to leave out are under `refs/old`.
 
 - GIT_EXEC_PATH stays, because a Git that comes with another program finds its own
   commands with it.
