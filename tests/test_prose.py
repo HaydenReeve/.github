@@ -117,6 +117,18 @@ class ProseTests(unittest.TestCase):
             ],
         )
 
+    def test_the_comment_never_repeats_a_session_link(self):
+        """A rule can quote the whole line, and the comment quotes a suppression. House bans the link, so the code
+        doesn't write it in full.
+        """
+        link = "https://claude.ai/code" + "/session_01AbC"
+        page = f"# Page\n\n{OFF} {link} -->\n\n{ON}\n"
+        code, new, comment = self.check({}, {"page.md": page}, body=f"It adds a page.\n\n**Session: {link}**")
+        self.assertEqual(code, 1, self.log)
+        self.assertIn("description.md:3 Kubernetes.BoldHeadings", new)
+        self.assertIn("new suppression", comment)
+        self.assertNotIn("session_", (comment + self.log).replace("\\", ""))
+
     def test_the_english_text_of_a_user_interface_is_read(self):
         bad = "Your name, your Steam ID, and your files are never sent."
         good = "Your name, your Steam ID, and your files stay on your PC."
