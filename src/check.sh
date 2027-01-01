@@ -42,9 +42,11 @@ if [ -z "${GITHUB_STEP_SUMMARY:-}" ]; then
   unset GIT_INDEX_FILE
 fi
 ## A fixed author and date give the same work the same commit, so the last result still holds for it. The message names
-## the rest that decides a result: the version of this check, its own uncommitted changes, and the solution.
+## the rest that decides a result: the files of this check, and the solution. GitHub downloads this repository without
+## its `.git` folder, so nothing here can ask Git for the version.
 export GIT_AUTHOR_DATE='2000-01-01T00:00Z' GIT_COMMITTER_DATE='2000-01-01T00:00Z'
-version="$(git -C "$hub" rev-parse HEAD) $(git -C "$hub" diff HEAD | git hash-object --stdin) ${SOLUTION-*}"
+version="$(cd "$hub" && find actions/code-quality src package*.json pyproject.toml uv.lock -name __pycache__ -prune \
+  -o -type f -print0 | sort -z | xargs -0 cat | git hash-object --stdin) ${SOLUTION-*}"
 change="$(git -c user.name=check -c user.email=check commit-tree "$tree" -p "$base" -m "$version")"
 if [ -f "$store/last" ] && read -r known code < "$store/last" && [ "$known" = "$change" ]; then
   tail -n +2 "$store/last"

@@ -1,6 +1,7 @@
 """Runs the code quality action on made-up pull requests, with Ruff, Biome, and PSScriptAnalyzer."""
 
 import re
+import shutil
 import subprocess
 import tempfile
 import unittest
@@ -127,6 +128,19 @@ class LinterTests(unittest.TestCase):
                     self.assertIn(f"[![{file.stem}: did not finish]", pull.comment)
                     self.assertEqual(code, 1)
                     (pull.out / "away").rename(file)
+
+    def test_a_downloaded_hub_checks_another_repository(self):
+        """GitHub downloads an action as plain files, without a `.git` folder."""
+        pull = self.open({}, {"new.js": "debugger;\n", "new.py": "import os\n"})
+        hub = pull.repository.parent / "hub"
+        for file in subprocess.check_output(["git", "ls-files", "-z"], cwd=ROOT, encoding="utf-8").split("\0")[:-1]:
+            (hub / file).parent.mkdir(parents=True, exist_ok=True)
+            shutil.copy(ROOT / file, hub / file)
+        pull.env["GITHUB_ACTION_PATH"] = (hub / "actions" / "code-quality").as_posix()
+        code, log = pull.run(CHECK)
+        self.assertEqual(code, TO_FIX, log)
+        for found in ("new.js:1: ", "new.py:1: "):
+            self.assertIn(found, log)
 
     def test_a_linter_that_crashes_fails_the_check(self):
         pull = self.open({"a.js": ""}, TIDY, BIOME_LOG_LEVEL="missing")
