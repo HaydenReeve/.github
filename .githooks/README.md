@@ -2,7 +2,7 @@
 
 These hooks block commits and pushes that contain personal or machine-specific data.
 
-`pre-commit` scans the staged diff and the names of new files. `pre-push` scans every pushed commit, its message, and the name of the pushed branch, catching commits made with `git commit --no-verify`.
+`pre-commit` scans the staged diff and the names of new files. `pre-push` scans every pushed commit, its message, and the name of the pushed branch, catching commits made with `git commit --no-verify`. It also blocks a tag that points straight at a file or a folder.
 
 Each finding prints only its rule and location:
 
@@ -31,7 +31,7 @@ These leaks still pass:
 
 - The hooks don't read a commit's author, the message of a tag, or a file that Git calls binary, such as an image or a UTF-16 file.
 - In a file's name, they find a profile path only at the root of the repository, so `backup/home/<user>/` can pass.
-- The credential rule skips files that `gitleaks` expects to be safe, such as an SVG image, an npm lock file, or any file with `gitleaks.toml` in its path. It also skips the files of a merge of three or more branches.
+- The credential rule skips files that `gitleaks` expects to be safe, such as an SVG image, an npm lock file, or any file with `gitleaks.toml` in its path.
 - A match that looks like a placeholder to `gitleaks` passes, such as an AWS key that ends in `EXAMPLE`.
 - Some types of credential pass when they touch other text. In a file's name, a branch name, or a commit message, a `-`, `_`, `~`, `+`, or `=` beside the key can hide it, as in `<key>-old.txt`. Any other punctuation that joins a key to other text can hide one that contains dots or slashes itself, as in `<SendGrid key>.txt`. Inside a file, most punctuation can hide a key. When a file's name passes this way, a finding inside that file prints the name.
 
