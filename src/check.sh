@@ -76,8 +76,11 @@ if [ -z "${GITHUB_STEP_SUMMARY:-}" ]; then
 fi
 out="$RUNNER_TEMP/code-quality"
 mkdir -p "$out"
-git worktree add --quiet --detach "$RUNNER_TEMP/change" "$change"
+## Everything below reads this copy through Git, so it gets an index and no files. In a large repository, writing the
+## files takes far longer than finding that a change has nothing to check.
+git worktree add --quiet --detach --no-checkout "$RUNNER_TEMP/change" "$change"
 cd "$RUNNER_TEMP/change"
+git read-tree HEAD
 
 export SOLUTION="${SOLUTION-$(git ls-files ':(glob)*.sln' ':(glob)*.slnx' | head -n 1)}"
 ## Unlike `git diff`, `git diff-tree` ignores a person's own settings for a diff, such as its colours.
@@ -97,7 +100,8 @@ if [ -n "$SOLUTION" ] && ! git --icase-pathspecs diff-tree -r --quiet 'HEAD^1' H
   tools="compiler inspection cleanup $tools"
 fi
 if [ -z "$tools" ]; then
-  echo "The change has no file that this check covers."
+  printf '%s\n' "$change 0" 'The change has no file that this check covers.' > "$store/last"
+  tail -n +2 "$store/last"
   exit
 fi
 ## The report fails the check when a tool in this list leaves no result.
