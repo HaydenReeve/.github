@@ -347,6 +347,52 @@ class GateTests(ReportTests):
                 self.assertEqual(code, TO_FIX if "fails" in title else 0)
                 self.assertEqual(re.findall(r"^  - \[<code>(.*?)</code>", results, re.MULTILINE), listed)
 
+    def test_code_that_moves_to_another_file_keeps_its_old_faults(self):
+        first, second = (
+            f"class {name}\n{{\n"
+            + "".join(f"    int item{number} = {name}Size({number});\n" for number in range(5))
+            + "    Draw({compiler warning X1: spare});\n}\n"
+            for name in ("Map", "Route")
+        )
+        for name, before, after, new in (
+            ("to a file of its own", {"A.cs": first + second}, {"A.cs": first, "B c.cs": second}, 0),
+            (
+                "above the same fault in another file",
+                {"A.cs": second, "B.cs": first},
+                {"A.cs": "", "B.cs": second + first},
+                0,
+            ),
+            (
+                "with another indent",
+                {"A.cs": first + second},
+                {"A.cs": first, "B.cs": f"namespace B\n{{\n{second.replace('    ', '        ')}}}\n"},
+                0,
+            ),
+            (
+                "out of a file that gets a new name",
+                {"A.cs": first * 3 + second},
+                {"Æ.cs": first * 3, "B.cs": second},
+                0,
+            ),
+            (
+                "with a new word beside the fault",
+                {"A.cs": first + second},
+                {"A.cs": first, "B.cs": second.replace("Draw(", "await Draw(")},
+                0,
+            ),
+            ("with a second fault", {"A.cs": first + second}, {"A.cs": first, "B.cs": second + SAME}, 1),
+            ("with a changed fault", {"A.cs": second}, {"A.cs": "", "B.cs": second.replace("spare", "other")}, 1),
+            ("as a copy", {"A.cs": first + second}, {"A.cs": first + second, "B.cs": second}, 1),
+        ):
+            with self.subTest(name):
+                self.pull.merge(before, after)
+                renames = self.pull.git("diff", "--name-status", "--find-renames", "--diff-filter=R", "-z", "HEAD^1")
+                (self.pull.out / "renames").write_text(renames, encoding="utf-8")
+                self.write_faults("base", before)
+                self.write_faults("head", after)
+                self.assertEqual(self.report(), TO_FIX if new else 0, self.log)
+                self.assertEqual(self.log.count("new warning: "), new, self.log)
+
     def test_a_swap_says_that_the_fix_does_not_count(self):
         self.write_faults("base", {"A.cs": SAME})
         self.write_faults("head", {"A.cs": SAME.replace("X1", "X2")})
