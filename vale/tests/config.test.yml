@@ -1,3 +1,16 @@
+- name: reads the public text of a manifest at any depth, and ignores the rest
+  rule: styles/House/Spelling.yml
+  format: json
+  view: Descriptions
+  input: |
+    {
+      "tags": ["behavior"],
+      "title": "A behavior",
+      "options": [{ "id": "behavior", "description": "The behavior changed." }]
+    }
+  want: |
+    3:15:House.Spelling:Use Australian spelling: 'behaviour' instead of 'behavior'.
+    4:55:House.Spelling:Use Australian spelling: 'behaviour' instead of 'behavior'.
 - name: checks the structure of Markdown with Plainsong
   input: |
     # Title
@@ -159,16 +172,3 @@
   input: |
     # Your files are never sent.
   want: ''
-- name: reads the public text of a manifest at any depth, and ignores the rest
-  rule: styles/House/Spelling.yml
-  format: json
-  view: Descriptions
-  input: |
-    {
-      "tags": ["behavior"],
-      "title": "A behavior",
-      "options": [{ "id": "behavior", "description": "The behavior changed." }]
-    }
-  want: |
-    3:15:House.Spelling:Use Australian spelling: 'behaviour' instead of 'behavior'.
-    4:55:House.Spelling:Use Australian spelling: 'behaviour' instead of 'behavior'.
