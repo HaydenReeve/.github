@@ -60,6 +60,8 @@ git config core.hooksPath <folder>/.githooks
 git config --local leakguard.denylist <path>
 ```
 
+To check the setup, stage a made-up user profile path and commit it. The commit must fail, and you can then remove the line. A clone that an earlier setup pointed at `.githooks` doesn't run the guard once the repository's copy is gone, so set its path again.
+
 The denylist file contains one term per line. The guard skips blank lines and lines starting with `#`.
 
 You can also point `leakguard.allowlist` at a file of strings that may be public, such as your handle. It uses the same format as the denylist.
@@ -72,7 +74,7 @@ The guard removes each allowed string, in any letter case, from a line before te
 
 If `leakguard.allowlist` points to a missing file, the guard blocks every commit and push.
 
-To cover every repository at once, set the same keys with `git config --global`. Git then ignores the hooks in each clone's `.git/hooks/` folder.
+To cover every repository that doesn't set its own `core.hooksPath`, set the same keys with `git config --global`. Git then ignores the hooks in each clone's `.git/hooks/` folder.
 
 Without this setup, as in most cloud sessions and a stranger's clone, the `Leak guard` check on the pull request is the only cover. It runs after the push, and it doesn't apply the `identity` or `denylist` rule.
 
@@ -80,16 +82,18 @@ Without this setup, as in most cloud sessions and a stranger's clone, the `Leak 
 
 Git reads hooks from one folder, so a repository with its own hooks has to call the guard from them.
 
-Set the guard's folder with `git config --global`, and run `git config core.hooksPath .githooks` in each clone of that repository. Commit a `pre-commit` and a `pre-push` that start like this `pre-push`:
+Set the guard's folder with `git config --global`, and run `git config core.hooksPath .githooks` in each clone of that repository. Commit a `pre-commit` and a `pre-push` that start like this `pre-push`, and add them with `git add --chmod=+x`, because Linux and macOS skip a hook that isn't executable:
 
 ```sh
 #!/usr/bin/env sh
 shared=$(git config --type=path --show-scope --get-all core.hooksPath | awk -F '\t' '$1 == "global" { path = $2 } END { print path }')
 if [ -x "$shared/pre-push" ] && [ ! "$shared" -ef .githooks ]; then
     "$shared/pre-push" "$@" || exit 1
+else
+    echo "leak guard: not run, no shared pre-push hook" >&2
 fi
 ```
 
-The repository's own check follows those lines. In `pre-commit`, write `pre-commit` in place of `pre-push`. The first line reads the global folder, which the clone's own setting hides, and the `.githooks` test keeps a hook from calling itself.
+The repository's own check follows those lines. In `pre-commit`, write `pre-commit` in place of `pre-push`. The `shared=` line reads the global folder, which the clone's own setting hides, and the `.githooks` test keeps a hook from calling itself. A branch without the `.githooks/` folder doesn't run any hook.
 
 The guard reads all the input of `pre-push`, so a hook that needs that input saves it first and gives it to both.
