@@ -300,7 +300,7 @@ def results(verdict: Verdict, context: Context, mark: str = "❌ ") -> list[str]
 def markdown(verdict: Verdict | None, context: Context, error: str = "", advises: bool = False) -> str:
     enforces = [
         (
-            "- A new error or warning in a Markdown file, an `eng.json` file, a manifest, a code comment, the title, or the "
+            "- A new error or warning in a Markdown file, an `eng.json` file, a code comment, the title, or the "
             "description fails the check. "
             "So does a new suppression without a reason. Suggestions never block."
         ),

@@ -31,7 +31,7 @@
 
 <details><summary>What this check enforces</summary>
 
-- A new error or warning in a Markdown file, an `eng.json` file, a manifest, a code comment, the title, or the description fails the check. So does a new suppression without a reason. Suggestions never block.
+- A new error or warning in a Markdown file, an `eng.json` file, a code comment, the title, or the description fails the check. So does a new suppression without a reason. Suggestions never block.
 - The check runs the same rules on the base branch and on the pull request. A finding that is on both never blocks, even when its line moves. If you edit the text that a rule flags, the finding counts as new.
 - To silence a wrong finding, put `<!-- vale Style.Rule = NO -->` above the text and `<!-- vale Style.Rule = YES -->` below it. Give the reason in three words or more, in a comment beside the first one. This doesn't work in the title or the description.
 - After you edit the title or the description, the check runs again. It doesn't read either one in a pull request from Dependabot.
