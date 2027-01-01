@@ -143,13 +143,12 @@ def run_vale(out: Path, folder: str, config: str, result: str) -> None:
         for name, error in found.items():
             path = out / folder / name
             content = path.read_bytes()
-            if path.name.endswith("eng.json"):
+            if path.suffix == ".md" and (block := FRONT_MATTER.match(content)):
+                error["Match"] = block[0].decode("utf-8", "replace")
+                rest = b"\n" * block[0].count(b"\n") + content[block.end() :]
+            else:
                 # Vale reads nothing in the file, so its whole text is the match.
                 error["Match"], rest = content.decode("utf-8", "replace"), b"{}"
-            else:
-                block = FRONT_MATTER.match(content)
-                error["Match"] = block[0].decode("utf-8", "replace") if block else ""
-                rest = FRONT_MATTER.sub(lambda match: b"\n" * match[0].count(b"\n"), content)
             path.write_bytes(rest)
         unreadable |= found
         done, errors = run()

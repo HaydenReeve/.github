@@ -155,6 +155,10 @@
     .DESCRIPTION
     The behavior changed.
     The `behavior` field stayed.
+    .EXAMPLE
+        Set-Behavior -Behavior behavior
+    .NOTES
+    The behavior stayed.
     #>
     param($Path)
     <# Its behavior changed. #>
@@ -166,8 +170,9 @@
     #Requires -Module behavior
   want: |
     3:5:House.Spelling:Use Australian spelling: 'behaviour' instead of 'behavior'.
-    7:8:House.Spelling:Use Australian spelling: 'behaviour' instead of 'behavior'.
-    12:7:House.Spelling:Use Australian spelling: 'behaviour' instead of 'behavior'.
+    8:5:House.Spelling:Use Australian spelling: 'behaviour' instead of 'behavior'.
+    11:8:House.Spelling:Use Australian spelling: 'behaviour' instead of 'behavior'.
+    16:7:House.Spelling:Use Australian spelling: 'behaviour' instead of 'behavior'.
 - name: checks comments in .psm1 files and ignores the code
   format: psm1
   input: |
