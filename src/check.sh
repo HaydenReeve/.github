@@ -54,7 +54,7 @@ if [ -f "$store/last" ] && read -r known code < "$store/last" && [ "$known" = "$
 fi
 
 builds=
-## GitHub clears its runner's folder. On a computer, each repository has one folder, and a check first clears what an
+## GitHub clears its runner's folder. On a computer, each repository has one folder. A check therefore first clears what an
 ## earlier one left when something stopped it.
 if [ -z "${GITHUB_STEP_SUMMARY:-}" ]; then
   RUNNER_TEMP="$(dirname "$(mktemp -u)")/standards-$(git hash-object --stdin <<< "$store" | cut -c 1-12)"

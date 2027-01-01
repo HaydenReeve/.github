@@ -4,8 +4,8 @@ description: Fails a pull request that introduces an error or a warning in its t
 runs:
   using: composite
   steps:
-    ## A pull request's merge commit has the base branch as its first parent. Only the pull request's own
-    ## changes are then between them.
+    ## A pull request's merge commit has the base branch as its first parent. The difference
+    ## between them is then only the pull request's own changes.
     - name: Find the changes
       if: github.event_name != 'issues'
       shell: bash

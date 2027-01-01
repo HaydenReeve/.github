@@ -14,7 +14,7 @@ third:
 
 A CI runner has no denylist, and its user is not a person. So ci mode doesn't need a
 denylist, and it skips the identity rule. A push straight to a URL or a path has no
-remote-tracking refs to exclude. The guard then scans every commit that leads to the
+remote-tracking refs to exclude. The guard therefore scans every commit that leads to the
 pushed ref.
 
 .NOTES
@@ -195,7 +195,7 @@ Scans the added lines and the new file names of a diff from Get-Diff. Git lists 
 changed file with its status before the first hunk. A renamed file has two names, and the
 last one is new.
 
-Git leaves out a path's first slash, and this puts it back in a profile path. The exact
+Git leaves out a path's first slash, and this function puts it back in a profile path. The exact
 case and the folder after it keep users/models.py and home/index.html clean. Git ends a name that
 contains a space with a tab.
 #>
@@ -270,7 +270,8 @@ function Test-Commit([string]$Sha) {
 .DESCRIPTION
 Runs gitleaks once over every text, and adds a finding for each credential. Each text is
 a file of its own in one new commit. A file keeps its path, because some rules read its
-folder or its extension. A ? replaces a quote, a backslash, or a control character.
+folder or its extension. In that path, a ? replaces a quote, a backslash, or a control
+character.
 
 Gitleaks finds some credentials only between spaces or quotes, and not in a name such as
 <credential>.txt. So each other text comes again twice with spaces in place of
