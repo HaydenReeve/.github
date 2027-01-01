@@ -35,6 +35,7 @@ NODE_TOOLS = json.loads((HUB / "package.json").read_text(encoding="utf-8"))["dep
 # The .NET tools need a build, and the others only read the files.
 DOTNET = COMPILER, INSPECTION, CLEANUP = "compiler", "inspection", "cleanup"
 RUFF, COMPLEXIPY, BIOME, SCRIPT_ANALYZER = "Ruff", "complexipy", "Biome", "PSScriptAnalyzer"
+AST_GREP = "ast-grep"
 FORMATTING = "formatting"
 LINTERS = {
     RUFF: Linter(
@@ -60,6 +61,11 @@ LINTERS = {
         "{files} | ForEach-Object {{ Set-Content -LiteralPath $_ "
         "(Invoke-Formatter (Get-Content -LiteralPath $_ -Raw)) -NoNewline }}",
         between=", ",
+    ),
+    AST_GREP: Linter(
+        "comments",
+        PYTHON_TOOLS["ast-grep-cli"],
+        (".cs", ".js", ".mjs", ".cjs", ".ts", ".mts", ".cts", ".jsx", ".tsx", ".py", ".lua", ".cpp", ".hpp"),
     ),
 }
 # A tool that isn't in this list has no result to miss, so the check would pass without it.
@@ -321,11 +327,12 @@ def without_repeats(findings: list[Finding]) -> list[Finding]:
     ]
 
 
+IGNORED_COMMENT = r"\bast-grep-ignore\b(?:\s*:\s*[\w-]+(?:\s*,\s*[\w-]+)*)?"
 # The suppressions that the check looks for, in code and in the files that set up a build.
 SUPPRESSIONS = {
     ".cs": re.compile(
         r"#\s*pragma\s+warning\s+disable|#\s*nullable\s+disable|(?://|/\*)\s*ReSharper\s+disable|//\s*@formatter:off|"
-        r"<auto-?generated|\b(?:SuppressMessage|GeneratedCode)(?:Attribute)?\s*\(",
+        r"<auto-?generated|\b(?:SuppressMessage|GeneratedCode)(?:Attribute)?\s*\(|" + IGNORED_COMMENT,
         re.IGNORECASE,
     ),
     ".csproj": re.compile(
@@ -343,11 +350,12 @@ SUPPRESSIONS |= dict.fromkeys(
         # The names of the rules aren't a reason.
         r"#\s*(?:(?:(?:ruff|flake8)\s*:\s*)?noqa(?:\s*:\s*[A-Z]+\d+(?:[\s,]+[A-Z]+\d+)*)?|"
         r"ruff\s*:\s*(?:file-ignore|ignore|disable)\s*\[[^\]]*\]?|fmt\s*:\s*(?:off|skip)|yapf\s*:\s*disable|"
-        r"isort\s*:\s*(?:skip_file|skip|off)|complexipy\s*:\s*ignore)",
+        r"isort\s*:\s*(?:skip_file|skip|off)|complexipy\s*:\s*ignore)|" + IGNORED_COMMENT,
         re.IGNORECASE,
     ),
 )
-SUPPRESSIONS |= dict.fromkeys(LINTERS[BIOME].suffixes, re.compile(r"\bbiome-ignore(?!-end)[\w-]*"))
+SUPPRESSIONS |= dict.fromkeys(LINTERS[BIOME].suffixes, re.compile(r"\bbiome-ignore(?!-end)[\w-]*|" + IGNORED_COMMENT))
+SUPPRESSIONS |= dict.fromkeys((".lua", ".cpp", ".hpp"), re.compile(IGNORED_COMMENT))
 SUPPRESSIONS |= dict.fromkeys(
     LINTERS[SCRIPT_ANALYZER].suffixes, re.compile(r"\bSuppressMessage(?:Attribute)?\s*\(", re.IGNORECASE)
 )
@@ -357,7 +365,7 @@ REASON = re.compile(r"(?://|<!--|#\s|:\s|\s[-\u2013\u2014]+\s)(.*)")
 ARGUMENTS = re.compile(r"""(?:"(?:\\.|[^"\\])*"|'[^']*'|\([^()"]*\)|[^"'()])*""")
 JUSTIFICATION = re.compile(r"""\bJustification\s*=\s*(?:"((?:\\.|[^"\\])*)"|'((?:''|[^'])*)')""")
 # The start of a comment, but not of a documentation comment, which describes the code instead of giving a reason.
-COMMENT = re.compile(r"//(?!/)|#\s")
+COMMENT = re.compile(r"//(?!/)|#\s|--(?!-)")
 # How many lines a reason or an attribute can cover.
 REACH = 20
 

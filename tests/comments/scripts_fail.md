@@ -57,4 +57,4 @@
 
 </details>
 
-<sub>Checked Python, JavaScript, PowerShell at abcdef123 · [Workflow run](https://github.com/o/r/actions/runs/1)</sub>
+<sub>Checked Python, JavaScript, PowerShell, comments at abcdef123 · [Workflow run](https://github.com/o/r/actions/runs/1)</sub>

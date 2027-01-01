@@ -1,0 +1,30 @@
+id: documentation-comments-cpp
+valid:
+  - |
+    /// Opens the tab.
+    int a;
+  - |
+    /** Opens. */
+    int a;
+  - |
+    int a; // NOLINT
+  - |
+    // ==WindhawkMod==
+    // @version 2.10.0
+    // ==/WindhawkMod==
+    // ==WindhawkModReadme==
+    /*
+    # A mod
+    */
+    // ==/WindhawkModReadme==
+    int a;
+invalid:
+  - |
+    // ==WindhawkMod==
+    // @version 2.10.0
+    // ==/WindhawkMod==
+    // Keep the tab.
+    int a;
+  - |
+    // Keep the tab.
+    int a;

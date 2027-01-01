@@ -18,7 +18,11 @@ $results = foreach ($file in $Files) {
     }
     $path = [WildcardPattern]::Escape($file)
     # A script can print for a person with `Write-Host`, and PowerShell 7 reads UTF-8 without a byte order mark.
-    $settings = @{ ExcludeRules = 'PSAvoidUsingWriteHost', 'PSUseBOMForUnicodeEncodedFile' }
+    $settings = @{
+        ExcludeRules        = 'PSAvoidUsingWriteHost', 'PSUseBOMForUnicodeEncodedFile'
+        CustomRulePath      = "$PSScriptRoot/comments.psm1"
+        IncludeDefaultRules = $true
+    }
     foreach ($finding in Invoke-ScriptAnalyzer -Path $path -Settings $settings) {
         $place = @{
             artifactLocation = @{ uri = $finding.ScriptPath -replace '\\', '/' }

@@ -74,6 +74,20 @@ class ComputerTests(unittest.TestCase):
         self.env["SOLUTION"] = ""
         self.assertEqual(self.check()[0], 0)
 
+    def test_a_change_with_nothing_to_check_writes_no_file_of_the_repository(self):
+        """Git runs the `smudge` filter for each file that it writes."""
+        self.pull.git("config", "filter.count.smudge", f"echo file >> '{self.runs.as_posix()}'; cat")
+        (self.pull.repository / ".git" / "info").mkdir(exist_ok=True)
+        (self.pull.repository / ".git" / "info" / "attributes").write_text("* filter=count\n")
+        for name, writes in (("README.md", False), ("New.cs", True)):
+            with self.subTest(name):
+                (self.pull.repository / name).write_bytes(b"int b = 1;\n")
+                result = self.check()
+                self.assertEqual(result[0], 0, result[1])
+                self.assertEqual("no file that this check covers" in result[1], not writes)
+                self.assertEqual(self.runs.exists(), writes)
+                self.assertEqual(self.check(), result)
+
     def test_a_check_that_is_stopped_leaves_nothing_behind(self):
         (self.pull.repository / "New.cs").write_bytes(b"int b  = 1;\n")
         (self.folder / "slow").write_text("60")

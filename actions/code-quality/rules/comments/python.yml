@@ -1,0 +1,27 @@
+id: documentation-comments-python
+language: Python
+severity: warning
+message: Delete this comment, or move it into the docstring when it prevents a mistake.
+utils:
+  instruction: { kind: comment, regex: '^#\s*(noqa\b|(ruff|flake8|pyright|mypy|pylint|isort|yapf|complexipy):|fmt: *(off|on|skip)\b|type: *ignore\b|pragma: no cover\b|ast-grep-ignore\b)' }
+  licence:
+    kind: comment
+    regex: '(?i)^\W+(copyright|SPDX-|licensed under|MIT license|\(c\)|©)'
+    not: { follows: { not: { kind: comment }, stopBy: end } }
+  script: { kind: comment, regex: '^# /// script$' }
+rule:
+  kind: comment
+  not:
+    any:
+      # Documentation
+      - regex: '^#!'
+      - regex: '^#\s*-\*-.*-\*-'
+      # An instruction to a tool, and the reason in the comment above it
+      - matches: instruction
+      - precedes: { matches: instruction, stopBy: { not: { kind: comment } } }
+      # The packages that a script needs
+      - matches: script
+      - follows: { matches: script, stopBy: { not: { kind: comment } } }
+      # A licence notice at the top of the file, and the lines below it
+      - matches: licence
+      - follows: { matches: licence, stopBy: { not: { kind: comment } } }

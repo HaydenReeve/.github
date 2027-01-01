@@ -1,0 +1,36 @@
+id: documentation-comments-python
+valid:
+  - |
+    #!/usr/bin/env python3
+    a = 1
+  - |
+    import a  # noqa: F401  # The game imports this name.
+  - |
+    # The game imports this name.
+    # ruff: noqa: F401
+    import a
+  - |
+    if a:  # pragma: no cover
+        b()
+  - |
+    def a():
+        """Opens the tab."""
+  - |
+    a = "# text"
+  - |
+    # /// script
+    # dependencies = ["rich"]
+    # ///
+    import rich
+  - |
+    # -*- coding: utf-8 -*-
+    a = 1
+invalid:
+  - |
+    # type: this is a remark
+    a = 1
+  - |
+    # Keep the last tab.
+    a = 1
+  - |
+    a = 1  # tab

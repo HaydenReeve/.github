@@ -634,7 +634,7 @@ class PullRequestTests(unittest.TestCase):
                 result, log = pull.run(CHECK)
                 self.assertEqual(re.findall(r"^- .*\*\*$", pull.comment, re.MULTILINE), listed, log)
                 self.assertEqual(result, code)
-                self.assertIn("Checked A.sln, Python at", pull.comment)
+                self.assertIn("Checked A.sln, Python, comments at", pull.comment)
 
     def test_the_comment_names_a_changed_workflow_or_pin(self):
         changed = {".github/workflows/tests.yml": "on: push\n", ".github/actions/code-quality/action.yml": "a: b\n"}

@@ -35,16 +35,18 @@ tree="$(git rev-parse 'HEAD^{tree}')"
 if [ -z "${GITHUB_STEP_SUMMARY:-}" ]; then
   ## A check that something stopped here can leave the lock of this copy.
   rm -f "$store/index.lock"
-  cp "$(git rev-parse --git-path index)" "$store/index"
+  cp -p "$(git rev-parse --git-path index)" "$store/index"
   export GIT_INDEX_FILE="$store/index"
   git add --all
   tree="$(git write-tree)"
   unset GIT_INDEX_FILE
 fi
 ## A fixed author and date give the same work the same commit, so the last result still holds for it. The message names
-## the rest that decides a result: the version of this check, its own uncommitted changes, and the solution.
+## the rest that decides a result: the files of this check, and the solution. GitHub downloads this repository without
+## its `.git` folder, so nothing here can ask Git for the version.
 export GIT_AUTHOR_DATE='2000-01-01T00:00Z' GIT_COMMITTER_DATE='2000-01-01T00:00Z'
-version="$(git -C "$hub" rev-parse HEAD) $(git -C "$hub" diff HEAD | git hash-object --stdin) ${SOLUTION-*}"
+version="$(cd "$hub" && find actions/code-quality src package*.json pyproject.toml uv.lock -name __pycache__ -prune \
+  -o -type f -print0 | sort -z | xargs -0 cat | git hash-object --stdin) ${SOLUTION-*}"
 change="$(git -c user.name=check -c user.email=check commit-tree "$tree" -p "$base" -m "$version")"
 if [ -f "$store/last" ] && read -r known code < "$store/last" && [ "$known" = "$change" ]; then
   tail -n +2 "$store/last"
@@ -74,8 +76,11 @@ if [ -z "${GITHUB_STEP_SUMMARY:-}" ]; then
 fi
 out="$RUNNER_TEMP/code-quality"
 mkdir -p "$out"
-git worktree add --quiet --detach "$RUNNER_TEMP/change" "$change"
+## Everything below reads this copy through Git, so it gets an index and no files. In a large repository, writing the
+## files takes far longer than finding that a change has nothing to check.
+git worktree add --quiet --detach --no-checkout "$RUNNER_TEMP/change" "$change"
 cd "$RUNNER_TEMP/change"
+git read-tree HEAD
 
 export SOLUTION="${SOLUTION-$(git ls-files ':(glob)*.sln' ':(glob)*.slnx' | head -n 1)}"
 ## Unlike `git diff`, `git diff-tree` ignores a person's own settings for a diff, such as its colours.
@@ -95,7 +100,8 @@ if [ -n "$SOLUTION" ] && ! git --icase-pathspecs diff-tree -r --quiet 'HEAD^1' H
   tools="compiler inspection cleanup $tools"
 fi
 if [ -z "$tools" ]; then
-  echo "The change has no file that this check covers."
+  printf '%s\n' "$change 0" 'The change has no file that this check covers.' > "$store/last"
+  tail -n +2 "$store/last"
   exit
 fi
 ## The report fails the check when a tool in this list leaves no result.

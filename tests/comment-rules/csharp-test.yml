@@ -1,0 +1,48 @@
+id: documentation-comments-csharp
+valid:
+  - |
+    /// <summary>Skips the wait.</summary>
+    int A;
+  - |
+    // Copyright (c) 2026 HaydenReeve
+    int A;
+  - |
+    var s = "// text";
+  - |
+    // ReSharper disable once UnusedMember.Local
+    int A;
+  - |
+    #pragma warning disable CS0649 // The game sets this field.
+    int A;
+    
+  - |
+    // The game sets this field.
+    #pragma warning disable CS0649
+    int A;
+    
+  - |
+    // The game finds this by name,
+    // so nothing here calls it.
+    // ReSharper disable once UnusedMember.Local
+    int A;
+  - |
+    // The game sets this field,
+    // and nothing here does.
+    #pragma warning disable CS0649
+    int A;
+
+invalid:
+  - |
+    // Skip the wait.
+    int A;
+  - |
+    int A; // the count
+  - |
+    /* old code */
+    int A;
+  - |
+    //// int B;
+    int A;
+  - |
+    // Our licence to skip this.
+    int A;

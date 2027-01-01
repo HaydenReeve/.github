@@ -1,4 +1,4 @@
-"""Runs the linters for Python, JavaScript, and PowerShell on both sides of a pull request.
+"""Runs the linters for scripts and comments on both sides of a pull request.
 
 Usage: `linters.py scope` names the tools that the pull request needs, and `linters.py lint` leaves their results for
 `checks.py`. It works in `code-quality/` in the folder that `RUNNER_TEMP` names.
@@ -14,11 +14,23 @@ from pathlib import Path
 
 from filelock import FileLock
 
-from checks import BIOME, COMPLEXIPY, FORMATTING, HUB, LINTERS, RUFF, SCRIPT_ANALYZER, needed, parse_inspection
+from checks import (
+    AST_GREP,
+    BIOME,
+    COMPLEXIPY,
+    FORMATTING,
+    HUB,
+    LINTERS,
+    RUFF,
+    SCRIPT_ANALYZER,
+    needed,
+    parse_inspection,
+)
 
 OUT = Path(os.environ["RUNNER_TEMP"]) / "code-quality"
 # Both folders stay for the next check. The first is for a tool that has no lock file.
 TOOLS, NODE = HUB / ".tools", HUB / "node_modules" / "@biomejs"
+RULES = HUB / "actions" / "code-quality" / "rules"
 SCRIPT_ANALYZER_SHA256 = "14e634c828eb98efb9f40b2918ba90f139ed5eccdf663a2a747736d996995d60"
 POWERSHELL = (
     "pwsh",
@@ -29,7 +41,7 @@ POWERSHELL = (
     LINTERS[SCRIPT_ANALYZER].version,
 )
 # Biome otherwise looks for its settings in each folder above the files too.
-BIOME_RULES = f"--config-path={HUB / 'actions' / 'code-quality' / 'rules'}"
+BIOME_RULES = f"--config-path={RULES}"
 # The commands that find the faults, and the ones that tidy the files in place.
 LINT = {
     # These two rules need the file mode, which Git on Windows doesn't record.
@@ -42,6 +54,7 @@ LINT = {
         "--output-format=sarif",
     ),
     BIOME: ("biome", "lint", BIOME_RULES, "--max-diagnostics=none", "--reporter=sarif"),
+    AST_GREP: ("ast-grep", "scan", f"--config={RULES / 'sgconfig.yml'}", "--format=sarif"),
     COMPLEXIPY: (
         "complexipy",
         "--isolated",
@@ -108,9 +121,9 @@ def install() -> None:
             (TOOLS / "unfinished").rename(module)
 
 
-def arguments(command: tuple[str, ...], files: list[str]) -> list[str]:
-    # A name can start with a dash.
-    return [*command, *(f"./{file}" for file in files)]
+def commands(command: tuple[str, ...], files: list[str]) -> list[list[str]]:
+    """Splits the files over several commands, because Windows limits the length of one. A name can start with a dash."""
+    return [[*command, *(f"./{file}" for file in files[start : start + 100])] for start in range(0, len(files), 100)]
 
 
 def readable(tool: str, tree: Path, unreadable: set[str]) -> list[str]:
@@ -124,13 +137,17 @@ def find(tool: str, tree: Path, files: list[str]) -> tuple[str, set[str]]:
     """Gives a linter's findings, and the files that it can't read."""
     if not files:
         return '{"runs": [{"results": []}]}', set()
-    done = subprocess.run(arguments(LINT[tool], files), cwd=tree, check=False, stdout=subprocess.PIPE)
-    result = done.stdout.decode()
-    findings = parse_inspection(result, tree)
-    # A linter can exit with 1 when it finds a fault. Biome also does so when it skips every file.
-    if done.returncode not in (0, 1) or done.returncode and not findings:
-        raise ValueError(f"it stopped with exit code {done.returncode}")
-    return result, {finding.path for finding in findings if finding.rule in UNREADABLE}
+    runs, unreadable = [], set()
+    for command in commands(LINT[tool], files):
+        done = subprocess.run(command, cwd=tree, check=False, stdout=subprocess.PIPE)
+        result = done.stdout.decode()
+        findings = parse_inspection(result, tree)
+        # A linter can exit with 1 when it finds a fault. Biome also does so when it skips every file.
+        if done.returncode not in (0, 1) or done.returncode and not findings:
+            raise ValueError(f"it stopped with exit code {done.returncode}")
+        runs += json.loads(result)["runs"]
+        unreadable |= {finding.path for finding in findings if finding.rule in UNREADABLE}
+    return json.dumps({"runs": runs}), unreadable
 
 
 def lint_side(side: str, commit: str) -> None:
@@ -151,8 +168,9 @@ def lint_side(side: str, commit: str) -> None:
                 result, skipped = find(tool, tree, files)
                 unreadable |= skipped
                 (OUT / side / f"{tool}.sarif").write_text(result, encoding="utf-8")
-            elif files:
-                subprocess.run(arguments(TIDY[tool], files), cwd=tree, check=True)
+            else:
+                for command in commands(TIDY[tool], files):
+                    subprocess.run(command, cwd=tree, check=True)
         except (OSError, ValueError, LookupError, subprocess.CalledProcessError) as error:
             print(f"::error::{tool} did not finish on {side}: {error}")
             finished = False

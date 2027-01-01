@@ -1,0 +1,12 @@
+id: documentation-comments-typescript
+valid:
+  - |
+    /** Opens. */
+    function a() {}
+  - |
+    // @ts-expect-error: The library has no types.
+    a();
+invalid:
+  - |
+    // Remember the tab.
+    let a: string;
