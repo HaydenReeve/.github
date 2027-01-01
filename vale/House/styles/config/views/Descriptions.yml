@@ -1,9 +1,9 @@
 # Reads the text that a person sees in a manifest or on a Steam Workshop page as Markdown, and skips every other value.
 engine: dasel
 scopes:
-  - expr: search(has("title")).map(title)
+  - expr: 'search(typeOf($this) == "map").filter(has("title")).map(title)'
     type: md
-  - expr: search(has("description")).map(description)
+  - expr: 'search(typeOf($this) == "map").filter(has("description")).map(description)'
     type: md
-  - expr: search(has("changeNote")).map(changeNote)
+  - expr: 'search(typeOf($this) == "map").filter(has("changeNote")).map(changeNote)'
     type: md
