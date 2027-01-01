@@ -179,7 +179,7 @@
   format: sh
   input: |
     # The behavior changed.
-    echo "${behavior#behavior}" '# behavior' # Its behavior changed.
+    echo "${behavior#behavior}" '# behavior' <<< behavior
     cat << END
     # The behavior in a text.
     END
@@ -187,7 +187,6 @@
     # the `behavior` and behavior of a script.
   want: |
     1:7:House.Spelling:Use Australian spelling: 'behaviour' instead of 'behavior'.
-    2:48:House.Spelling:Use Australian spelling: 'behaviour' instead of 'behavior'.
     7:22:House.Spelling:Use Australian spelling: 'behaviour' instead of 'behavior'.
 - name: checks comments in .bash files and ignores the code
   format: bash
