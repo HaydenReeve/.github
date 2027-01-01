@@ -109,8 +109,8 @@ def lint_text(out: Path) -> None:
 def run_vale(out: Path, folder: str, config: str, result: str) -> None:
     """Leaves Vale's findings in `result`, or no file at all when Vale fails.
 
-    Vale fails when the front matter of any file, or any `eng.json`, isn't valid, even in a file that the pull request
-    doesn't touch. That becomes a finding, which the gate pairs like any other, and Vale reads the rest.
+    Vale fails when the front matter of any file, or any JSON that it reads, isn't valid, even in a file that the pull
+    request doesn't touch. That becomes a finding, which the gate pairs like any other, and Vale reads the rest.
     An error in the settings names a file outside the folder, and it stops the check.
     """
 
@@ -135,7 +135,7 @@ def run_vale(out: Path, folder: str, config: str, result: str) -> None:
                 continue
             # For JSON, Vale gives the config as the path, and starts the text with the file's name.
             name, _, reason = error["Text"].partition(": ")
-            if name.endswith("eng.json"):
+            if name.endswith(".json"):
                 error = {**error, "Path": name, "Text": reason}
             if error["Path"] not in unreadable and (out / folder / error["Path"]).is_relative_to(out / folder):
                 found[error["Path"]] = error
