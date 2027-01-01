@@ -450,7 +450,7 @@ Some text that breaks a rule can still pass, and some old text can block.
 - A `vale` marker in any string of an `eng.json` file can silence the whole file. A marker that writes its `<!--`, or the space after it, as an escape such as `\u003c` hides findings, and the comment says nothing.
 - Text that a pull request adds to a file that `.vale.ini` already exempts passes, and the comment doesn't list it.
 - When a pull request mends front matter or an `eng.json` that Vale couldn't read, an old fault inside it counts as new.
-- A sentence starts after a full stop, a question mark, or an exclamation mark, so `e.g.` also starts one. `[sic]` then exempts only what comes after it. A rule that reads the whole file, such as `House.AttributionFooter`, ignores `[sic]`.
+- A sentence starts after a full stop, a question mark, or an exclamation mark, so `e.g.` also starts one. So does a line that begins with a number, a list marker, or a `>`. `[sic]` then exempts only what comes after it, and it exempts nothing longer than 400 characters or in front matter. A rule that reads the whole file, such as `House.AttributionFooter`, ignores `[sic]`.
 - It counts the words of a reason, and can't tell a good one from a bad one. The comment lists each reason for you to judge.
 - A suppression needs a reason even where Vale ignores it, such as inside a block of example code or a string. Backticks mark an example, which needs none.
 - The check deletes a cloud session's footer only from the end of text that the repository's owner posted, and never from a comment. If GitHub refuses the edit, the footer counts as an error.

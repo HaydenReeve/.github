@@ -185,6 +185,30 @@
   want: |
     1:7:House.Spelling:Use Australian spelling: 'behaviour' instead of 'behavior'.
     3:14:House.Spelling:Use Australian spelling: 'behaviour' instead of 'behavior'.
+- name: exempts a quote, a heading, and a table cell that [sic] follows
+  input: |
+    ## The behavior [sic]
+
+    The behavior came first. **The behavior.** [sic] "Loading behavior..." [sic]
+    “The behavior?!” [sic] The behavior came last.
+
+    | The behavior | Its name |
+    | --- | --- |
+    | One behavior [sic] | Another behavior |
+  want: |
+    3:5:House.Spelling:Use Australian spelling: 'behaviour' instead of 'behavior'.
+    4:28:House.Spelling:Use Australian spelling: 'behaviour' instead of 'behavior'.
+    6:7:House.Spelling:Use Australian spelling: 'behaviour' instead of 'behavior'.
+    8:32:House.Spelling:Use Australian spelling: 'behaviour' instead of 'behavior'.
+- name: reads the text after an example of [sic]
+  input: |
+    ```markdown
+    The behavior changed. [sic] It changed.
+    ```
+
+    The `behavior [sic]` example ends. The behavior came last.
+  want: |
+    5:40:House.Spelling:Use Australian spelling: 'behaviour' instead of 'behavior'.
 - name: has no effect when [sic] follows nothing
   input: |
     The behavior changed.
