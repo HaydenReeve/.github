@@ -173,14 +173,22 @@ class ProseTests(unittest.TestCase):
         off = "[**/eng.json]\nHouse.NegativePolarity = NO\n"
         self.assertEqual(self.check({}, {"eng.json": flat, ".vale.ini": off})[:2], (0, []), self.log)
 
-    def test_english_text_that_vale_cannot_read_blocks_only_when_new(self):
+    def test_the_public_text_of_a_manifest_is_read(self):
+        workshop = {"tags": ["color"], "title": "A color", "description": COLOUR, "changeNote": "A color."}
+        manifest = {"id": "color", "userConfig": {"color": {"description": COLOUR}}}
+        page, plugin = (json.dumps(each, indent=2) for each in (workshop, manifest))
+        code, new, _ = self.check({}, {"assets/workshop.json": page, "manifest.json": plugin, "other.json": page})
+        places = ["assets/workshop.json:5", "assets/workshop.json:6", "assets/workshop.json:7", "manifest.json:5"]
+        self.assertEqual((code, sorted(new)), (1, [f"{place} House.Spelling" for place in places]), self.log)
+
+    def test_json_that_vale_cannot_read_blocks_only_when_new(self):
         mark, comma = '\ufeff{"A": "x"}\n', '{"A": "x",}\n'
-        old = {"a/eng.json": mark, "b/eng.json": comma}
+        old = {"a/eng.json": mark, "b/eng.json": comma, "plugin.json": comma}
         self.assertEqual(self.check(old, {**old, "page.md": "# Page\n"})[:2], (0, []), self.log)
         # The repair passes too.
-        self.assertEqual(self.check(old, {"a/eng.json": "{}\n", "b/eng.json": "{}\n"})[:2], (0, []), self.log)
+        self.assertEqual(self.check(old, dict.fromkeys(old, "{}\n"))[:2], (0, []), self.log)
         code, new, _ = self.check({}, old)
-        self.assertEqual((code, sorted(new)), (1, ["a/eng.json:0 E201", "b/eng.json:0 E201"]), self.log)
+        self.assertEqual((code, sorted(new)), (1, [f"{name}:0 E201" for name in old]), self.log)
 
     def test_a_comment_that_looks_like_front_matter_blocks_only_when_new(self):
         old = {"build.yml": "# ---\n# Build settings\n# ---\nname: Build\n"}

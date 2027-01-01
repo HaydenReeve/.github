@@ -362,11 +362,11 @@ The rules can't stop everything, and the command reports only what it reads.
 
 `actions/prose-quality` fails a pull request that adds text which breaks the [prose rules](#prose-rules). Text that was already there blocks only when you edit the flagged part, move it to another file, or remove a marker that hid it.
 
-It reads every Markdown file, every `eng.json` file, the comments in code, and the pull request's title and description. The rules come from `vale/House` at the version your repository calls. Both the base branch and the pull request are read with the same rules, so an update to the rules never blocks a pull request.
+It reads every Markdown file, every `eng.json` file, the public text in a `manifest.json`, `plugin.json`, or `workshop.json` file, the comments in code, and the pull request's title and description. The rules come from `vale/House` at the version your repository calls. Both the base branch and the pull request are read with the same rules, so an update to the rules never blocks a pull request.
 
 | Result | Outcome |
 | --- | --- |
-| A new error or warning in a Markdown file, an `eng.json` file, or a code comment | Fails, even when the pull request fixes another one |
+| A new error or warning in a Markdown file, an `eng.json` file, a manifest, or a code comment | Fails, even when the pull request fixes another one |
 | An error or a warning in the title or the description | Fails, and the check runs again when you edit them |
 | The footer that a Claude cloud session adds to the owner's description | Deleted from the description before the check reads it |
 | A finding that is also on the base branch, even when its line moved or its file has a new name | Passes |
@@ -374,7 +374,7 @@ It reads every Markdown file, every `eng.json` file, the comments in code, and t
 | A new suppression without a reason | Fails |
 | A new suppression with a reason | Passes, and the comment lists it |
 | A new error or warning in text that a suppression covers, even an old suppression | Passes, and the comment lists it |
-| A new or changed file that Vale fails to read, such as one with invalid YAML front matter, or an `eng.json` with a byte order mark | Fails, and the comment names the file |
+| A new or changed file that Vale fails to read, such as one with invalid YAML front matter, or a JSON file with a byte order mark | Fails, and the comment names the file |
 | A change to `.vale.ini` or to the files that run this check | Passes, and the comment names each file |
 | Anything above that fails, in a pull request from a person outside the team | Passes, and the report lists it as advice |
 | The same, when the pull request names an AI as its author or helper | Fails |
@@ -484,7 +484,9 @@ Some text that breaks a rule can still pass, and some old text can block.
 
 It reads comments in `.bash`, `.cpp`, `.cs`, `.css`, `.h`, `.js`, `.lua`, `.mjs`, `.ps1`, `.psm1`, `.py`, `.sh`, `.toml`, `.ts`, `.tsx`, `.yaml`, and `.yml` files. Its own `House` style checks Australian spelling, banned words, vague verbs, clauses such as "nobody asked for", slashes, em dashes, and footers that say Claude wrote the text.
 
-In Markdown and `eng.json`, the `House` style also flags some promises about data that are worded as what doesn't happen, such as `your files are never sent`. A file named `eng.json` stores the English text of a mod. The package checks each string in that file with the `House` style alone. Other JSON files stay unread.
+In Markdown and `eng.json`, the `House` style also flags some promises about data that are worded as what doesn't happen, such as `your files are never sent`.
+
+A file named `eng.json` stores the English text of a mod. The package checks each string in that file with the `House` style alone. In a file named `manifest.json`, `plugin.json`, or `workshop.json`, it checks each `title`, `description`, and `changeNote` the same way. Other JSON files stay unread.
 
 The package also switches on rules from 12 public packages, and runs [Plainsong](https://github.com/HaydenReeve/vale-plainsong) on Markdown.
 
