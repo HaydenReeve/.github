@@ -1,6 +1,6 @@
 # Flags a promise about data that is worded as what doesn't happen, such as "your files are never sent". It covers data
-# that is sent, collected, uploaded, shared, or transmitted, and data that never leaves a machine. It can also flag a
-# real limit or a condition.
+# that is sent, collected, uploaded, shared, transmitted, or stored, and data that never leaves a machine. It can also
+# flag a real limit or a condition.
 extends: existence
 message: "'%s' says what doesn't happen. Say what does happen, such as 'your files stay on your PC'. Keep a limit or a warning."
 level: warning
@@ -8,9 +8,12 @@ ignorecase: true
 scope: sentence
 tokens:
   # This pattern skips a relative clause, such as "a file that is never shared".
-  - '(?<!\b(?:that|which|who) )(?:(?:is|are) (?:not|never(?: \w+ly)?)|isn[''’]t|aren[''’]t|will (?:not|never) be|won[''’]t be) (?:sent|uploaded|collected|shared|transmitted)'
-  # The same promise in the active voice. "Never send" and "do not send" alone are instructions. So "never send" needs
-  # "we", "files", or "data" before it, and "do not send" needs "we".
-  - '(?:does not|doesn[''’]t|will never|we do not|we don[''’]t|(?:we|files|data) never) (?:send|collect|upload|share|transmit)'
-  - 'never (?:sends|collects|uploads|shares|transmits)'
-  - 'never leaves? (?:your|the|this) (?:PC|computer|machine|device)'
+  - '(?<!\b(?:that|which|who) )(?:(?:is|are|was|were) (?:not|never(?: \w+ly)?)|(?:has|have) (?:not|never) been|(?:isn|aren|wasn|weren)[''’]t|(?:hasn|haven)[''’]t been|(?:will (?:not|never)|won[''’]t) be) (?:sent|uploaded|collected|shared|transmitted|stored)'
+  # The same promise with "nothing" or "no data".
+  - '\b(?:nothing|no (?:\w+ )?(?:data|information|files?|saves?|telemetry)) (?:(?:is|are|was|were|gets|will be|has been|have been) )?(?:ever )?(?:sent|uploaded|collected|shared|transmitted|stored|leaves? (?:your|the|this) (?:PC|computer|machine|device))'
+  # The active voice. "Never send" and "do not send" alone are instructions. So "never send" needs "we", "they",
+  # "files", or "data" before it, and "do not send" needs "we" or "they".
+  - '(?:does not|doesn[''’]t|will not|won[''’]t|will never|(?:we|they) (?:do not|don[''’]t)|(?:we|they|files|data) never) (?:send|collect|upload|share|transmit|store)\b'
+  - 'never (?:sends|collects|uploads|shares|transmits|stores)'
+  # "Do not leave" alone is an instruction here too.
+  - '(?:never leaves?|(?:does not|doesn[''’]t|will not|won[''’]t|(?:files|saves|data) (?:do not|don[''’]t)) leave) (?:your|the|this) (?:PC|computer|machine|device)'

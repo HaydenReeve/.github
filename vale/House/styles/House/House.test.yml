@@ -180,3 +180,47 @@
   rule: NegativePolarity.yml
   input: Your saves are never edited.
   want: ''
+- name: flags that nothing is sent
+  rule: NegativePolarity.yml
+  input: Nothing is sent.
+  contains: Nothing is sent
+- name: flags that no data is collected
+  rule: NegativePolarity.yml
+  input: No data is collected.
+  contains: No data is collected
+- name: flags what was never sent
+  rule: NegativePolarity.yml
+  input: Your name was never sent.
+  contains: was never sent
+- name: flags what has never been shared
+  rule: NegativePolarity.yml
+  input: Your save has never been shared.
+  contains: has never been shared
+- name: flags what is not stored
+  rule: NegativePolarity.yml
+  input: The name is not stored.
+  contains: is not stored
+- name: flags what will not be done
+  rule: NegativePolarity.yml
+  input: The mod will not send your name.
+  contains: will not send
+- name: flags what "they" never share
+  rule: NegativePolarity.yml
+  input: They never share it.
+  contains: They never share
+- name: flags data that doesn't leave the PC
+  rule: NegativePolarity.yml
+  input: Your save doesn't leave your PC.
+  contains: doesn't leave your PC
+- name: flags data that never gets a verb
+  rule: NegativePolarity.yml
+  input: Nothing leaves your computer.
+  contains: Nothing leaves your computer
+- name: passes "nothing" that isn't about data leaving
+  rule: NegativePolarity.yml
+  input: Nothing is changed, and no file is deleted.
+  want: ''
+- name: passes an instruction to stay
+  rule: NegativePolarity.yml
+  input: Do not leave the machine on overnight, and do not store a password here.
+  want: ''
