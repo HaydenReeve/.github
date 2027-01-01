@@ -296,6 +296,9 @@ class ProseTests(unittest.TestCase):
                     "*PR created automatically by Jules for task [1](https://jules.google.com/task/1)*",
                     "[Codex Task](https://chatgpt.com/codex/tasks/task_1)",
                     "I checked this page. It was written with AI.",
+                    "I used an AI assistant to find this.",
+                    "Written with the help of Claude Code.",
+                    "AI assistance was used for the tests.",
                 )
             ),
         ):

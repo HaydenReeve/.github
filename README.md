@@ -388,7 +388,7 @@ The check blocks the team and AI tools, and only advises everyone else. A newcom
 A person is outside the team when their pull request comes from a fork and they aren't the owner, a member, or a collaborator. The check still blocks when an AI opened the pull request, or when one signed it in one of these places:
 
 - The author or the committer of a commit, such as `Claude <noreply@anthropic.com>` or `devin-ai-integration[bot]`.
-- A line in a commit message or the description, such as `Co-Authored-By: Copilot <…>`, or `Assisted-by: Claude`, or a footer that says which tool generated the text. A plain sentence such as `This was written with AI` counts too.
+- A line in a commit message or the description, such as `Co-Authored-By: Copilot <…>`, or `Assisted-by: Claude`, or a footer that says which tool generated the text. A plain sentence counts too, such as `I used AI for the tests` or `Written with the help of Claude`.
 - A link in the description to a Codex task.
 
 The check knows Aider, Amp, ChatGPT, Claude, Codex, Copilot, Cursor, Devin, Gemini, Jules, and OpenCode. Dependabot isn't an AI.

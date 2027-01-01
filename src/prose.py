@@ -50,7 +50,9 @@ TEAM = ("OWNER", "MEMBER", "COLLABORATOR")
 AI = re.compile(
     r"\b(?:noreply@anthropic|(?:noreply|codex)@openai|cursoragent@cursor)\.com\b|chatgpt\.com/codex/(?:cloud/)?tasks|"
     r"\b(?:claude|copilot|cursor|devin|gemini|chatgpt-codex|google-labs-jules)[\w-]*\[bot\]|"
-    r"\b(?i:(?:authored|assisted|created|generated|made|written)[- ](?:\w+ )?(?:by|using|with)\b)\W{1,4}"
+    r"\bAI[- ](?:coding )?(?:assistance|assisted|generated|helped)\b|"
+    r"\b(?:I used|(?i:(?:authored|assisted|created|generated|made|prepared|written)[- ](?:\w+ )?(?:by|using|with)))\b"
+    r"\W{1,4}(?:(?:an|the help of|GitHub) )?"
     r"(?:(?:AI|[Aa]ider|Amp|ChatGPT|Codex|Copilot|Cursor|Gemini|[Oo]pen[Cc]ode)\b|"
     r"(?:Claude|Devin|Jules)\b(?!.*<\S+@))"
 )
