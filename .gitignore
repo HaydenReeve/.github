@@ -1,2 +1,5 @@
 __pycache__/
 .vale/
+.tools/
+.venv/
+node_modules/

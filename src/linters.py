@@ -1,43 +1,25 @@
 """Runs the linters for Python, JavaScript, and PowerShell on both sides of a pull request.
 
-Usage: `linters.py scope` names the tools that the pull request needs, `linters.py install` downloads them, and
-`linters.py lint` leaves their results for `checks.py`. It works in `code-quality/` in the runner's temporary folder.
+Usage: `linters.py scope` names the tools that the pull request needs, and `linters.py lint` leaves their results for
+`checks.py`. It works in `code-quality/` in the folder that `RUNNER_TEMP` names.
 """
 
 import hashlib
+import json
 import os
 import shutil
 import subprocess
 import sys
 from pathlib import Path
-from urllib.parse import quote
 
-from checks import BIOME, FORMATTING, LINTERS, RUFF, SCRIPT_ANALYZER, needed, parse_inspection
+from filelock import FileLock
 
-RUNNER = Path(os.environ["RUNNER_TEMP"])
-OUT, TOOLS = RUNNER / "code-quality", RUNNER / "linters"
-RUFF_BUILD = "ruff-x86_64-unknown-linux-gnu"
-# The repository, the tag, the file, and the SHA-256 of each release.
-DOWNLOADS = {
-    RUFF: (
-        "astral-sh/ruff",
-        "{version}",
-        f"{RUFF_BUILD}.tar.gz",
-        "eb8f0373b712c82e328f85665d1db98ca3442c7e3a7bf6ba64bc9cbaaf94d5d5",
-    ),
-    BIOME: (
-        "biomejs/biome",
-        "@biomejs/biome@{version}",
-        "biome-linux-x64",
-        "d28f1c467655b1e1dd0a90e3459d6f954c50a9e9f463838042fd82ddb2dee400",
-    ),
-    SCRIPT_ANALYZER: (
-        "PowerShell/PSScriptAnalyzer",
-        "{version}",
-        "PSScriptAnalyzer.{version}.nupkg",
-        "14e634c828eb98efb9f40b2918ba90f139ed5eccdf663a2a747736d996995d60",
-    ),
-}
+from checks import BIOME, FORMATTING, HUB, LINTERS, RUFF, SCRIPT_ANALYZER, needed, parse_inspection
+
+OUT = Path(os.environ["RUNNER_TEMP"]) / "code-quality"
+# Both folders stay for the next check. The first is for a tool that has no lock file.
+TOOLS, NODE = HUB / ".tools", HUB / "node_modules" / "@biomejs"
+SCRIPT_ANALYZER_SHA256 = "14e634c828eb98efb9f40b2918ba90f139ed5eccdf663a2a747736d996995d60"
 POWERSHELL = (
     "pwsh",
     "-NoProfile",
@@ -46,6 +28,8 @@ POWERSHELL = (
     str(Path(__file__).with_name("script_analyzer.ps1")),
     LINTERS[SCRIPT_ANALYZER].version,
 )
+# Biome otherwise looks for its settings in each folder above the files too.
+BIOME_RULES = f"--config-path={HUB / 'actions' / 'code-quality' / 'rules'}"
 # The commands that find the faults, and the ones that tidy the files in place.
 LINT = {
     # These two rules need the file mode, which Git on Windows doesn't record.
@@ -57,12 +41,12 @@ LINT = {
         "--ignore=EXE001,EXE002",
         "--output-format=sarif",
     ),
-    BIOME: ("biome", "lint", "--max-diagnostics=none", "--reporter=sarif"),
+    BIOME: ("biome", "lint", BIOME_RULES, "--max-diagnostics=none", "--reporter=sarif"),
     SCRIPT_ANALYZER: (*POWERSHELL, "lint"),
 }
 TIDY = {
     RUFF: ("ruff", *LINTERS[RUFF].tidy.split()),
-    BIOME: ("biome", *LINTERS[BIOME].tidy.split()),
+    BIOME: ("biome", *LINTERS[BIOME].tidy.split(), BIOME_RULES),
     SCRIPT_ANALYZER: (*POWERSHELL, "tidy"),
 }
 # The rules that report a file which the linter can't read, such as one with a syntax error. A formatter can't tidy it.
@@ -71,7 +55,7 @@ UNREADABLE = ("invalid-syntax", "E902", "parse", "fs/io", "internalError/fs", "l
 
 def git(*command: str, folder: Path | None = None) -> bytes:
     return subprocess.run(
-        ["git", "--icase-pathspecs", "-c", "core.quotePath=false", *command],
+        ["git", "--icase-pathspecs", *command],
         cwd=folder,
         check=True,
         stdout=subprocess.PIPE,
@@ -80,12 +64,12 @@ def git(*command: str, folder: Path | None = None) -> bytes:
 
 def scope() -> None:
     """Names each linter whose files the pull request changes. A change to a workflow can change any result."""
-    checks = git("diff", "--name-only", "HEAD^1", "HEAD", "--", ".github/workflows", ".github/actions")
+    checks = git("diff-tree", "-r", "--name-only", "HEAD^1", "HEAD", "--", ".github/workflows", ".github/actions")
     found = []
     for tool, linter in LINTERS.items():
         files = [f"*{suffix}" for suffix in linter.suffixes]
         if (
-            git("diff", "--name-only", "--no-renames", "HEAD^1", "HEAD", "--", *files)
+            git("diff-tree", "-r", "--name-only", "HEAD^1", "HEAD", "--", *files)
             or checks
             and git("ls-files", "--", *files)
         ):
@@ -94,35 +78,26 @@ def scope() -> None:
 
 
 def install() -> None:
-    TOOLS.mkdir()
-    for tool in LINTERS.keys() & needed(OUT):
-        repository, tag, name, digest = (part.format(version=LINTERS[tool].version) for part in DOWNLOADS[tool])
-        file = TOOLS / name
-        subprocess.run(
-            [
-                "curl",
-                "--fail",
-                "--silent",
-                "--show-error",
-                "--location",
-                "--retry",
-                "3",
-                "--output",
-                file,
-                f"https://github.com/{repository}/releases/download/{quote(tag)}/{name}",
-            ],
-            check=True,
-        )
-        if hashlib.sha256(file.read_bytes()).hexdigest() != digest:
-            raise SystemExit(f"::error::{name} doesn't have the expected SHA-256.")
-        if tool == RUFF:
-            shutil.unpack_archive(file, TOOLS)
-            (TOOLS / RUFF_BUILD / "ruff").rename(TOOLS / "ruff")
-        elif tool == BIOME:
-            file.chmod(0o755)
-            file.rename(TOOLS / "biome")
-        else:
-            shutil.unpack_archive(file, TOOLS / tool, "zip")
+    """Brings each tool that this check needs to its own version. Ruff comes with the Python that runs this."""
+    TOOLS.mkdir(exist_ok=True)
+    with FileLock(TOOLS / "lock"):
+        # npm writes this list last. The program itself is in a package that npm can leave out.
+        installed = NODE.parent / ".package-lock.json"
+        packages = json.loads(installed.read_bytes())["packages"] if installed.exists() else {}
+        biome = packages.get("node_modules/@biomejs/biome", {})
+        if BIOME in needed(OUT) and (biome.get("version") != LINTERS[BIOME].version or not any(NODE.glob("cli-*"))):
+            subprocess.run([shutil.which("npm") or "npm", "ci", "--silent"], cwd=HUB, check=True)
+        version = LINTERS[SCRIPT_ANALYZER].version
+        module = TOOLS / SCRIPT_ANALYZER / version
+        if SCRIPT_ANALYZER in needed(OUT) and not module.exists():
+            package = TOOLS / f"{SCRIPT_ANALYZER}.{version}.nupkg"
+            url = f"https://github.com/PowerShell/{SCRIPT_ANALYZER}/releases/download/{version}/{package.name}"
+            subprocess.run(["curl", "-fsSL", "--retry", "3", "--output", package, url], check=True)
+            if hashlib.sha256(package.read_bytes()).hexdigest() != SCRIPT_ANALYZER_SHA256:
+                raise SystemExit(f"::error::{package.name} doesn't have the expected SHA-256.")
+            shutil.unpack_archive(package, TOOLS / "unfinished", "zip")
+            module.parent.mkdir(exist_ok=True)
+            (TOOLS / "unfinished").rename(module)
 
 
 def arguments(command: tuple[str, ...], files: list[str]) -> list[str]:
@@ -173,13 +148,17 @@ def lint_side(side: str, commit: str) -> None:
             finished = False
     if finished:
         # The pull request's own `.gitattributes` could otherwise hide a change from the diff.
-        (OUT / side / "formatting.diff").write_bytes(git("diff", "--text", folder=tree))
+        # Git otherwise also lists each file that a formatter wrote again without a change.
+        git("status", folder=tree)
+        (OUT / side / "formatting.diff").write_bytes(git("diff-files", "--patch", "--text", folder=tree))
     # The report reads each finding's flagged text from the source, and the .NET build needs every file.
     git("reset", "--quiet", "--hard", folder=tree)
 
 
 def lint() -> None:
-    os.environ["PATH"] = os.pathsep.join((str(TOOLS), os.environ["PATH"]))
+    install()
+    # Windows cuts a long list of files short when Biome's own script starts it, so this starts the program itself.
+    os.environ["PATH"] = os.pathsep.join((*map(str, NODE.glob("cli-*")), os.environ["PATH"]))
     os.environ["PSModulePath"] = os.pathsep.join(filter(None, (str(TOOLS), os.environ.get("PSModulePath"))))
     lint_side("head", "HEAD")
     lint_side("base", "HEAD^1")
@@ -187,4 +166,4 @@ def lint() -> None:
 
 if __name__ == "__main__":
     sys.stdout.reconfigure(encoding="utf-8", line_buffering=True)
-    {"scope": scope, "install": install, "lint": lint}[sys.argv[1]]()
+    {"scope": scope, "lint": lint}[sys.argv[1]]()

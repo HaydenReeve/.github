@@ -21,8 +21,8 @@
   To tidy the files listed above, run this at the root of the repository. The job log shows each change. See [what each command needs](https://github.com/HaydenReeve/.github#tidy-a-file).
 
   ```sh
-  uvx ruff@0.17.8 format --isolated --line-length=120 'tidy.py'
-  npx '@biomejs/biome@2.6.12' format --write --indent-style=space --line-width=120 --javascript-formatter-quote-style=single 'tidy.js'
+  uvx ruff@1.0.0 format --isolated --line-length=120 'tidy.py'
+  npx '@biomejs/biome@1.0.0' format --write --indent-style=space --line-width=120 --javascript-formatter-quote-style=single 'tidy.js'
   'tidy.ps1' | ForEach-Object { Set-Content -LiteralPath $_ (Invoke-Formatter (Get-Content -LiteralPath $_ -Raw)) -NoNewline }
   ```
 - ❌ **3 new suppressions without a reason**

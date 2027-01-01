@@ -1,5 +1,5 @@
 """Compares a check's findings on the base commit with those on the pull request, applies the gate, and writes the
-comment. It reads the tools' results from `code-quality/` in the runner's temporary folder.
+comment. It reads the tools' results from `code-quality/` in the folder that `RUNNER_TEMP` names.
 """
 
 import json
@@ -27,16 +27,23 @@ class Linter:
     between: str = " "
 
 
+HUB = Path(__file__).resolve().parents[1]
+PYTHON_TOOLS = dict(re.findall(r'"([\w-]+)==([^"]+)"', (HUB / "pyproject.toml").read_text(encoding="utf-8")))
+NODE_TOOLS = json.loads((HUB / "package.json").read_text(encoding="utf-8"))["dependencies"]
 # The .NET tools need a build, and the others only read the files.
 DOTNET = COMPILER, INSPECTION, CLEANUP = "compiler", "inspection", "cleanup"
 RUFF, BIOME, SCRIPT_ANALYZER, FORMATTING = "Ruff", "Biome", "PSScriptAnalyzer", "formatting"
 LINTERS = {
     RUFF: Linter(
-        "Python", "0.17.8", (".py", ".pyi"), "uvx ruff@{version} {tidy} {files}", "format --isolated --line-length=120"
+        "Python",
+        PYTHON_TOOLS["ruff"],
+        (".py", ".pyi"),
+        "uvx ruff@{version} {tidy} {files}",
+        "format --isolated --line-length=120",
     ),
     BIOME: Linter(
         "JavaScript",
-        "2.6.12",
+        NODE_TOOLS["@biomejs/biome"],
         (".js", ".mjs", ".cjs", ".ts", ".mts", ".cts", ".jsx", ".tsx"),
         "npx '@biomejs/biome@{version}' {tidy} {files}",
         "format --write --indent-style=space --line-width=120 --javascript-formatter-quote-style=single",
@@ -929,9 +936,12 @@ def run_context(target: str) -> Context:
 
 
 def log(verdict: Verdict) -> None:
-    """Lists everything in the job log, because the comment stops a long list."""
+    """Lists everything in the job log, because the comment stops a long list. A person at a computer has no comment to
+    read, and needs only what is new.
+    """
     compared = set(verdict.compared)
-    for state, findings in (("new", verdict.new), ("old", verdict.old), ("fixed", verdict.fixed)):
+    states = ("new", verdict.new), ("old", verdict.old), ("fixed", verdict.fixed)
+    for state, findings in states if "GITHUB_STEP_SUMMARY" in os.environ else states[:1]:
         for finding in findings:
             uncompared = findings is verdict.new and finding not in compared
             print(
@@ -951,6 +961,7 @@ def log(verdict: Verdict) -> None:
 
 
 def report(out: Path) -> int:
+    """Gives 0 when nothing new needs a fix, 3 when something does, and 1 when a tool or a download failed."""
     change = Change(
         read_moves(out),
         # A UTF-16 file has a null in each character that the patterns look for.
@@ -964,9 +975,14 @@ def report(out: Path) -> int:
         [solution] * (COMPILER in needed(out))
         + [linter.language for tool, linter in LINTERS.items() if tool in needed(out)]
     )
-    publish(out, markdown(verdict, replace(run_context(target), solution=solution)))
+    if "GITHUB_STEP_SUMMARY" in os.environ:
+        publish(out, markdown(verdict, replace(run_context(target), solution=solution)))
     log(verdict)
-    return 0 if verdict.passes else 1
+    if verdict.passes:
+        return 0
+    # A .NET SDK or a solution that is missing can be a fault of the computer.
+    known = all(mistake(error) and error.rule != "setup" for error in build_errors(verdict.new))
+    return 3 if known and not verdict.unfinished else 1
 
 
 if __name__ == "__main__":
