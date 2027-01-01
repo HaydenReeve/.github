@@ -439,7 +439,9 @@ Some text that breaks a rule can still pass, and some old text can block.
 
 - The check pairs findings by file, rule, and flagged text, and it ignores line numbers. A pull request can fix one finding and add another with the same rule and text in the same file, and the check then passes it. A rule about long sentences flags only the first word, so a swap of two long sentences that both start with "The" passes.
 - When a pull request edits the flagged text of an old finding, the finding counts as new. So does a finding that moves to another file, unless Git reads the move as a rename of the whole file.
-- It reads comments only in the file types that [Prose rules](#prose-rules) lists. The only JSON it reads is a file named `eng.json`. It doesn't read text in YAML files, comments in PowerShell files, commit messages, or replies to an issue or a pull request.
+- It reads comments only in the file types that [Prose rules](#prose-rules) lists. The only JSON it reads is a file named `eng.json`. It doesn't read the values in a YAML or TOML file, commit messages, or replies to an issue or a pull request.
+- In PowerShell and shell files, it reads only a comment that starts its line. It can take a line inside a text for a comment, or miss a comment below a here-document whose last line has more than one word.
+- `House.AttributionFooter` reads the whole file, so it also finds a footer in a YAML value or in code.
 - `House.NegativePolarity` looks for a few forms of send, collect, upload, share, and transmit, and for forms such as `is not stored`, and can't tell what their subject is. It flags `the thread does not share memory`, and a condition such as `if the data is not sent, retry`. It passes `we collect no data`, `your data was not sent`, and `your saves are never edited`. It doesn't read code comments.
 - A `vale` marker in any string of an `eng.json` file can silence the whole file. A marker that writes its `<!--`, or the space after it, as an escape such as `\u003c` hides findings, and the comment says nothing.
 - Text that a pull request adds to a file that `.vale.ini` already exempts passes, and the comment doesn't list it.
@@ -454,7 +456,7 @@ Some text that breaks a rule can still pass, and some old text can block.
 
 `vale/House` is a [Vale](https://vale.sh) package that checks Markdown, code comments, and English interface text.
 
-It reads comments in `.cpp`, `.cs`, `.css`, `.h`, `.js`, `.lua`, `.mjs`, `.py`, `.ts`, and `.tsx` files. Its own `House` style checks Australian spelling, banned words, vague verbs, clauses such as "nobody asked for", slashes, em dashes, and footers that say Claude wrote the text.
+It reads comments in `.bash`, `.cpp`, `.cs`, `.css`, `.h`, `.js`, `.lua`, `.mjs`, `.ps1`, `.psm1`, `.py`, `.sh`, `.toml`, `.ts`, `.tsx`, `.yaml`, and `.yml` files. Its own `House` style checks Australian spelling, banned words, vague verbs, clauses such as "nobody asked for", slashes, em dashes, and footers that say Claude wrote the text.
 
 In Markdown and `eng.json`, the `House` style also flags some promises about data that are worded as what doesn't happen, such as `your files are never sent`. A file named `eng.json` stores the English text of a mod. The package checks each string in that file with the `House` style alone. Other JSON files stay unread.
 
