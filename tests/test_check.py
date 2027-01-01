@@ -75,7 +75,7 @@ class ComputerTests(unittest.TestCase):
         self.assertEqual(self.check()[0], 0)
 
     def test_a_change_with_nothing_to_check_writes_no_file_of_the_repository(self):
-        # Git runs this filter for each file that it writes.
+        """Git runs the `smudge` filter for each file that it writes."""
         self.pull.git("config", "filter.count.smudge", f"echo file >> '{self.runs.as_posix()}'; cat")
         (self.pull.repository / ".git" / "info").mkdir(exist_ok=True)
         (self.pull.repository / ".git" / "info" / "attributes").write_text("* filter=count\n")
