@@ -1,0 +1,24 @@
+# Reads the comments in PowerShell as Markdown, because Vale has no grammar for it. Lines of comment in a row are one text.
+# It skips the keywords of comment-based help, and the text between `@"` and `"@`. It misses a comment after code.
+engine: textfsm
+template: |
+  Value List Comment (.*?)
+
+  Start
+    ^\s*<#\s*${Comment}\s*#>
+    ^\s*<#\s*$$ -> Block
+    ^\s*<#\s*${Comment}$$ -> Block
+    ^\s*#+\s+${Comment}$$
+    ^.*@["']\s*$$ -> Text
+
+  Block
+    ^\s*#> -> Start
+    ^\s*${Comment}\s*#> -> Start
+    ^\s*\.[A-Z]+\b
+    ^\s*${Comment}$$
+
+  Text
+    ^["']@ -> Start
+scopes:
+  - expr: Comment
+    type: md
