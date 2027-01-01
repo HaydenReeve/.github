@@ -82,7 +82,7 @@ Without this setup, as in most cloud sessions and a stranger's clone, the `Leak 
 
 Git reads hooks from one folder, so a repository with its own hooks has to call the guard from them.
 
-Set the guard's folder with `git config --global`, and run `git config core.hooksPath .githooks` in each clone of that repository. Commit a `pre-commit` and a `pre-push` that start like this `pre-push`, and add them with `git add --chmod=+x`, because Linux and macOS skip a hook that isn't executable:
+Set `core.hooksPath` to the guard's folder with `git config --global`, and run `git config core.hooksPath .githooks` in each clone of that repository. Commit a `pre-commit` and a `pre-push` that start like this `pre-push`, and add them with `git add --chmod=+x`, because Linux and macOS skip a hook that isn't executable:
 
 ```sh
 #!/usr/bin/env sh
@@ -96,4 +96,4 @@ fi
 
 The repository's own check follows those lines. In `pre-commit`, write `pre-commit` in place of `pre-push`. The `shared=` line reads the global folder, which the clone's own setting hides, and the `.githooks` test keeps a hook from calling itself. A branch without the `.githooks/` folder doesn't run any hook.
 
-The guard reads all the input of `pre-push`, so a hook that needs that input saves it first and gives it to both.
+The guard reads all the input of `pre-push`, so a hook that needs that input saves it first and gives it to the guard and to its own check.
