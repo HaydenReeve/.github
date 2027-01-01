@@ -109,7 +109,7 @@ def lint_text(out: Path) -> None:
 def run_vale(out: Path, folder: str, config: str, result: str) -> None:
     """Leaves Vale's findings in `result`, or no file at all when Vale fails.
 
-    Vale fails when the front matter of any file, or any `eng.json`, isn't valid, even in a file that the pull request
+    Vale fails when the front matter of any file, or any JSON that it reads, isn't valid, even in a file that the pull request
     doesn't touch. That becomes a finding, which the gate pairs like any other, and Vale reads the rest.
     """
 
@@ -134,7 +134,7 @@ def run_vale(out: Path, folder: str, config: str, result: str) -> None:
                 continue
             # For JSON, Vale gives the config as the path, and starts the text with the file's name.
             name, _, reason = error["Text"].partition(": ")
-            if name.endswith("eng.json"):
+            if name.endswith(".json"):
                 error = {**error, "Path": name, "Text": reason}
             if error["Path"] not in unreadable:
                 found[error["Path"]] = error
@@ -143,7 +143,7 @@ def run_vale(out: Path, folder: str, config: str, result: str) -> None:
         for name, error in found.items():
             path = out / folder / name
             content = path.read_bytes()
-            if path.name.endswith("eng.json"):
+            if path.name.endswith(".json"):
                 # Vale reads nothing in the file, so its whole text is the match.
                 error["Match"], rest = content.decode("utf-8", "replace"), b"{}"
             else:
@@ -270,7 +270,7 @@ def results(verdict: Verdict, context: Context) -> list[str]:
 def markdown(verdict: Verdict | None, context: Context, error: str = "") -> str:
     enforces = [
         (
-            "- A new error or warning in a Markdown file, an `eng.json` file, a code comment, the title, or the "
+            "- A new error or warning in a Markdown file, an `eng.json` file, a manifest, a code comment, the title, or the "
             "description fails the check. "
             "So does a new suppression without a reason. Suggestions never block."
         ),

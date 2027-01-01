@@ -1,15 +1,9 @@
-# Reads the text that a person sees in an issue form, a manifest, or a Steam Workshop page. It skips every other value.
+# Reads the text that a person sees in a manifest or on a Steam Workshop page as Markdown, and skips every other value.
 engine: dasel
 scopes:
-  - expr: search(has("description")).map(description)
-    type: md
   - expr: search(has("title")).map(title)
     type: md
+  - expr: search(has("description")).map(description)
+    type: md
   - expr: search(has("changeNote")).map(changeNote)
-    type: md
-  - expr: search(has("label")).map(label)
-    type: md
-  - expr: search(has("placeholder")).map(placeholder)
-    type: md
-  - expr: search(has("value")).map(value)
     type: md

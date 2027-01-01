@@ -143,34 +143,22 @@ class ProseTests(unittest.TestCase):
         off = "[**/eng.json]\nHouse.NegativePolarity = NO\n"
         self.assertEqual(self.check({}, {"eng.json": flat, ".vale.ini": off})[:2], (0, []), self.log)
 
-    def test_the_public_text_of_a_form_and_a_manifest_is_read(self):
-        form = {"name": "color", "body": [{"id": "color", "attributes": {"label": "The color", "value": COLOUR}}]}
-        code, new, _ = self.check(
-            {},
-            {
-                ".github/ISSUE_TEMPLATE/bug.yml": json.dumps(form, indent=2),
-                "assets/workshop.json": '{\n"tags": ["color"],\n"description": "The color.",\n"changeNote": "A color."\n}\n',
-                "manifest.json": '{\n"id": "color",\n"description": "The color."\n}\n',
-                "other.json": '{"description": "The color."}\n',
-            },
-        )
-        places = [
-            ".github/ISSUE_TEMPLATE/bug.yml:7",
-            ".github/ISSUE_TEMPLATE/bug.yml:8",
-            "assets/workshop.json:3",
-            "assets/workshop.json:4",
-            "manifest.json:3",
-        ]
+    def test_the_public_text_of_a_manifest_is_read(self):
+        workshop = {"tags": ["color"], "title": "A color", "description": COLOUR, "changeNote": "A color."}
+        manifest = {"id": "color", "userConfig": {"color": {"description": COLOUR}}}
+        page, plugin = (json.dumps(each, indent=2) for each in (workshop, manifest))
+        code, new, _ = self.check({}, {"assets/workshop.json": page, "manifest.json": plugin, "other.json": page})
+        places = ["assets/workshop.json:5", "assets/workshop.json:6", "assets/workshop.json:7", "manifest.json:5"]
         self.assertEqual((code, sorted(new)), (1, [f"{place} House.Spelling" for place in places]), self.log)
 
-    def test_english_text_that_vale_cannot_read_blocks_only_when_new(self):
+    def test_json_that_vale_cannot_read_blocks_only_when_new(self):
         mark, comma = '\ufeff{"A": "x"}\n', '{"A": "x",}\n'
-        old = {"a/eng.json": mark, "b/eng.json": comma}
+        old = {"a/eng.json": mark, "b/eng.json": comma, "plugin.json": comma}
         self.assertEqual(self.check(old, {**old, "page.md": "# Page\n"})[:2], (0, []), self.log)
         # The repair passes too.
-        self.assertEqual(self.check(old, {"a/eng.json": "{}\n", "b/eng.json": "{}\n"})[:2], (0, []), self.log)
+        self.assertEqual(self.check(old, dict.fromkeys(old, "{}\n"))[:2], (0, []), self.log)
         code, new, _ = self.check({}, old)
-        self.assertEqual((code, sorted(new)), (1, ["a/eng.json:0 E201", "b/eng.json:0 E201"]), self.log)
+        self.assertEqual((code, sorted(new)), (1, [f"{name}:0 E201" for name in old]), self.log)
 
     def test_old_text_never_blocks(self):
         old = f"# Page\n\n{COLOUR}\n\n{LEVERAGE}\n"
