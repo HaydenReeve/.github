@@ -385,7 +385,7 @@ You can exempt whole files, a passage in one, or a sentence.
 
 For whole files, such as a folder of quotes or a licence notice, add a section to the `.vale.ini` at the root of your repository. [Change a rule](#change-a-rule) shows how. The check reads the sections, and ignores the lines above the first one.
 
-To exempt a sentence that you quote word for word, write `[sic]` after it. Each `[sic]` covers the one sentence or list item before it, and the check reads the next one as usual. This works in Markdown, in a comment in code, in a title, and in a description. The comment on the pull request lists what it hides in a file.
+To exempt a sentence that you quote word for word, write `[sic]` after it. Each `[sic]` covers the one sentence before it, and the check reads the next one as usual. This works in Markdown, in a comment in code, in a title, and in a description. The comment on the pull request lists what it hides in a file.
 
 ```markdown
 The button says "Pick a color." [sic] It opens the colour picker.
