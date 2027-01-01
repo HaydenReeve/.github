@@ -57,6 +57,21 @@ SETTINGS = {
 }
 
 
+def nested(name, score):
+    """Writes one function in each language. The nested conditions score 15, and each one after them adds 1."""
+    after = score - 15
+    python = "".join(f"{'    ' * depth}if a > {depth}:\n" for depth in range(1, 6)) + "    " * 6 + "a += 1\n"
+    script = "".join(f"{'  ' * depth}if (a > {depth}) {{\n" for depth in range(1, 6)) + "    a += 1;\n" + "}" * 5
+    typescript = (
+        f"export const {name} = (a: number) => {{\n{script}\n{'if (a > 0) a += 1;' * after}\n  return a;\n}};\n"
+    )
+    return {
+        f"{name}.py": f"@cached\ndef {name}(a):\n{python}{'    a += a > 0 and a < 9\n' * after}    return a\n",
+        f"{name}.ts": typescript,
+        f"{name}.js": typescript.replace(": number", ""),
+    }
+
+
 class LinterTests(unittest.TestCase):
     maxDiff = None
 
@@ -117,10 +132,33 @@ class LinterTests(unittest.TestCase):
         self.assertIn("[![Biome: did not finish]", pull.comment, log)
         self.assertEqual(code, 1)
 
+    def test_only_a_new_function_over_the_complexity_limit_blocks(self):
+        old = nested("old", 16)
+        # Another function takes the place of an old one, under the same decorator.
+        old["renamed.py"] = nested("old", 16)["old.py"]
+        settings = {"complexipy.toml": 'force-exclude = true\nexclude = ["**"]\n'}
+        renamed = {"renamed.py": nested("renamed", 16)["renamed.py"]}
+        pull = self.open(
+            old, {**nested("old", 17), **nested("fits", 15), **nested("tangled", 16), **renamed, **settings}
+        )
+        code, log = pull.run(CHECK)
+        self.assertEqual(code, TO_FIX)
+        found = re.findall(r"^new \w+: (\S+):1: .* (?:CC001|\S+Complexity)$", log, re.MULTILINE)
+        self.assertEqual(sorted(found), ["renamed.py", "tangled.js", "tangled.py", "tangled.ts"], log)
+
+        reason = "complexipy: " + "ignore"
+        silenced = {
+            "tangled.py": nested("tangled", 16)["tangled.py"].replace("\n", f"  # {reason} the game sets it\n", 1)
+        }
+        pull = self.open(old, {**old, **silenced})
+        _, log = pull.run(CHECK)
+        self.assertNotRegex(log, "new .* CC001")
+        self.assertIn("new suppression with a reason: tangled.py:1", log)
+
     def test_only_a_change_that_a_linter_covers_runs_it(self):
         for base, head, tools in (
             ({}, {"README.md": "Words.\n", "a.cs": ""}, ""),
-            ({}, {"a.py": ""}, "Ruff formatting"),
+            ({}, {"a.py": ""}, "Ruff complexipy formatting"),
             ({"a.MJS": ""}, {}, "Biome formatting"),
             ({"a.ps1": ""}, {"a.ps1": "", ".github/workflows/a.yml": ""}, "PSScriptAnalyzer formatting"),
         ):

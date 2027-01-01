@@ -29,6 +29,12 @@ max_line_length = off
 # CS1591: Missing XML comment for publicly visible type or member
 dotnet_diagnostic.cs1591.severity = warning
 
+# HR0002: cognitive complexity
+dotnet_code_quality.HR0002.limit = 15
+
+# CA1502: cyclomatic complexity, with its limit in CodeMetricsConfig.txt
+dotnet_diagnostic.CA1502.severity = warning
+
 # IDE0058 and IDE0059: a result or a value that nothing uses. A discard, `_ =`, says that it was meant. A severity after
 # an option's value, such as `true:warning`, has no effect in a build for .NET 8 or older.
 dotnet_diagnostic.ide0058.severity = warning

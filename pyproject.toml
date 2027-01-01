@@ -2,7 +2,7 @@
 name = "standards"
 version = "0"
 requires-python = ">=3.12"
-dependencies = ["filelock==3.29.7", "ruff==0.17.8"]
+dependencies = ["complexipy==9.0.0", "filelock==3.29.7", "ruff==0.17.8"]
 
 [tool.uv]
 package = false

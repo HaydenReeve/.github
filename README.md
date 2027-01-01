@@ -6,12 +6,13 @@ This repository contains the shared checks and rules for `HaydenReeve` repositor
 
 `actions/code-quality` checks C#, Python, JavaScript, TypeScript, and PowerShell. It fails a pull request that introduces an error or a warning, and it never fails one for a finding that existed before.
 
-These linters check the scripts, and each one also has a formatter:
+These linters check the scripts, and most of them also have a formatter:
 
 | Linter | Files | Settings |
 | --- | --- | --- |
 | [Ruff](https://docs.astral.sh/ruff/) | `.py` and `.pyi` | The default rules, with a line length of 120. Every finding is an error. The check leaves out `EXE001` and `EXE002`, because Git on Windows doesn't record that a file can run. |
-| [Biome](https://biomejs.dev) | `.js`, `.mjs`, `.cjs`, `.ts`, `.mts`, `.cts`, `.jsx`, and `.tsx` | The recommended rules. The formatter uses 2 spaces, single quotes, and a line width of 120. |
+| [complexipy](https://github.com/rohaquinlop/complexipy) | `.py` | [The complexity limit](#limits-on-complexity) |
+| [Biome](https://biomejs.dev) | `.js`, `.mjs`, `.cjs`, `.ts`, `.mts`, `.cts`, `.jsx`, and `.tsx` | The recommended rules, and [the complexity limit](#limits-on-complexity). The formatter uses 2 spaces, single quotes, and a line width of 120. |
 | [PSScriptAnalyzer](https://github.com/PowerShell/PSScriptAnalyzer) | `.ps1`, `.psm1`, and `.psd1` | The default rules without `PSAvoidUsingWriteHost`, because a script can print for a person, and without `PSUseBOMForUnicodeEncodedFile`, because PowerShell 7 reads UTF-8 without a mark. |
 
 A linter runs only when a pull request changes one of its files, a workflow, or a file in `.github/actions/`. It then reads every file of its language. A script is untidy when its formatter would change it.
@@ -52,6 +53,17 @@ These C# rules block a new finding in every project that doesn't already silence
 
 Each run posts one comment, and later runs update it. A pull request from a fork has its report in the job summary, because GitHub gives it a read-only token. A check that can't start fails and removes any older comment, and the job log says why.
 
+### Limits on complexity
+
+A function with many branches inside each other is hard to follow, so a new one over these limits blocks:
+
+| Measure | Limit | Languages | Tool |
+| --- | --- | --- | --- |
+| Cognitive complexity, from [the paper by G. Ann Campbell](https://www.sonarsource.com/docs/CognitiveComplexity.pdf) | 15 | C#, JavaScript, TypeScript, and Python | `HR0002`, a rule in this repository, for C#. Biome and complexipy for the others. |
+| Cyclomatic complexity | 25 | C# | [`CA1502`](https://learn.microsoft.com/dotnet/fundamentals/code-analysis/quality-rules/ca1502), a rule of .NET |
+
+The first measure adds more for each level of nesting, and passes a long flat `switch`. The second one catches a `switch` statement of that kind. To fix a finding, use fewer levels, or move a part of the code into a function of its own. When neither makes the code clearer, silence the rule with a reason.
+
 ### Check your work before you push
 
 GitHub runs `src/check.sh`, and you can run it too. Clone this repository beside your own, then run the command at the root of your own repository:
@@ -91,7 +103,7 @@ Copy these files from [`sts2-ludicrous-speed`](https://github.com/HaydenReeve/st
 - `.github/workflows/code_quality.yml` runs that action on each pull request.
 - `.github/dependabot.yml` and `.github/workflows/merge_shared_updates.yml` update the version. After you merge these files, add `Code quality` to the repository's `required_checks` in `rulesets/repositories.json`, and [apply the rules](#apply-the-rules). That also turns on auto-merge, and GitHub then merges an update only after the check passes.
 
-For C#, copy the three files in `actions/code-quality/rules/` into your repository, as `.editorconfig`, `Example.sln.DotSettings`, and `.config/dotnet-tools.json`. Replace `Example.sln` with the name of your solution file. Rider and the cleanup commands in the comment read these copies. The check itself uses the shared files.
+For C#, copy three files from `actions/code-quality/rules/` into your repository: `.editorconfig`, `Solution.sln.DotSettings` as `Example.sln.DotSettings`, and `dotnet-tools.json` as `.config/dotnet-tools.json`. Replace `Example.sln` with the name of your solution file. Rider and the cleanup commands in the comment read these copies. The check itself uses the shared files.
 
 Commit each project's `packages.lock.json` if it has one. The build restores in locked mode, so an out-of-date lock file fails it.
 
@@ -109,17 +121,22 @@ The check can miss some problems, and it can block a pull request that you expec
 - The check reads a base branch as broken code when each build error comes from a mistake in the repository. Such an error is in a `.cs` file, or has a compiler, SDK, NuGet, or MSBuild code that reports a mistake of that kind. A base branch whose only solution files are in folders, or whose `global.json` no installed .NET SDK satisfies, also reads as broken code. Any other error counts as a build that didn't finish.
 - Some mistakes give an error like that on every run, such as a package source that no longer exists. The base branch then blocks its own repair. To merge it, an owner removes the required check from the Main ruleset in the repository's settings, merges, then [applies the rules](#apply-the-rules) again.
 - When a package source is down and NuGet reports only that a package doesn't exist, the base branch reads as broken code. New findings then pass, and the comment says that it couldn't compare them.
-- The check ignores a repository's own `.editorconfig`, `.globalconfig`, `.DotSettings`, `ruff.toml`, `pyproject.toml`, `biome.json`, `package.json`, and `PSScriptAnalyzerSettings.psd1` files in every folder. For C#, it also turns off `TreatWarningsAsErrors` and `WarningsAsErrors`, so an old warning can't stop the build.
+- The check ignores a repository's own `.editorconfig`, `.globalconfig`, `.DotSettings`, `CodeMetricsConfig.txt`, `ruff.toml`, `complexipy.toml`, `pyproject.toml`, `biome.json`, `package.json`, and `PSScriptAnalyzerSettings.psd1` files in every folder. For C#, it also turns off `TreatWarningsAsErrors` and `WarningsAsErrors`, so an old warning can't stop the build.
 - It overrides `EnableNETAnalyzers`, `EnforceCodeStyleInBuild`, and `GenerateDocumentationFile`, whatever a project sets them to. It doesn't override `NoWarn`, `RunAnalyzers`, `AnalysisMode`, or `AnalysisLevel`. A new line that turns rules off with one of these needs a written reason. The rules stay off when that line is already on the base branch, and the comment doesn't list it.
 - The rules that .NET turns off by default stay off, such as `CA2000` for an object that is never disposed.
 - The check doesn't see an exception that escapes an `async void` method past a `catch` with a `when` filter, or from an `await` inside a `catch` or `finally`. It also misses one that a helper method or `ExceptionDispatchInfo` throws again, and any that escapes an `async` lambda on an event.
 - The rule for initialisers that depend on their order is `HR0001`, and it goes by names. It knows methods such as `ReadInt32`, `Pop`, and `NextId`, and types whose name ends in a word such as `Reader`, `Stream`, or `Random`. It misses any other source, a call after `?.`, and a call inside a lambda that runs at once.
 - `[NoReorder]` comes from the `JetBrains.Annotations` package, or from a class of that name in that namespace. It doesn't stop cleanup from turning a field into the property that returns it. For such a field, the check asks for the constructor's body even when the type has the mark.
-- Rider and your own build don't show `HR0001`, because only the check loads it.
+- An old function over a complexity limit passes when it grows. It counts as new under a new name, and in JavaScript and TypeScript also with a new first line.
+- These have no complexity limit: C# without a solution file, Lua, C++, PowerShell, the code of a script outside its functions, and a getter or setter in JavaScript or TypeScript.
+- Arrow functions whose parameters end on a line of their own, `) => {`, look the same to the check. A new one over the limit can then pass in the place of an old one.
+- `CA1502` doesn't count the arms of a `switch` expression.
+- `HR0002` gives a feature of C# that the paper doesn't name the score in `tests/test_cognitive_complexity.py`. It also misses recursion through an interface or a base class.
+- Rider and your own build don't show `HR0001` and `HR0002`, because only the check loads them. Rider's own hint for complexity can give a lower score.
 - A project counts as a test project when `IsTestProject` or `IsTestingPlatformApplication` is `true`. `Microsoft.NET.Test.Sdk` sets the first and `Microsoft.Testing.Platform` the second. Any other project can set one to skip the rules for XML comments and unused results.
 - A pull request can weaken its own check, because GitHub runs the pull request's version of the workflow. The comment names each changed file in `.github/workflows/` and `.github/actions/`, but a changed workflow can also stop the comment. Read those files in the diff before you merge.
 - The check looks for suppressions in the added lines of scripts, and of `.cs`, `.csproj`, `.csproj.user`, `.props`, `.targets`, and `.rsp` files. It finds these:
-  - in Python, `noqa`, `ruff: ignore`, `ruff: file-ignore`, `ruff: disable`, `fmt: off`, `fmt: skip`, `yapf: disable`, `isort: skip`, `isort: skip_file`, and `isort: off`
+  - in Python, `noqa`, `ruff: ignore`, `ruff: file-ignore`, `ruff: disable`, `fmt: off`, `fmt: skip`, `yapf: disable`, `isort: skip`, `isort: skip_file`, `isort: off`, and `complexipy: ignore`
   - in JavaScript, `biome-ignore`, `biome-ignore-all`, and `biome-ignore-start`
   - in PowerShell, `SuppressMessageAttribute`
   - in C#, `#pragma warning disable`, `#nullable disable`, `// ReSharper disable`, `// @formatter:off`, `<auto-generated>`, `SuppressMessage`, and `GeneratedCode`
