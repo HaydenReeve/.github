@@ -587,6 +587,7 @@ class ScanTests(RepositoryTest):
             ("left alone", f"two\n{KEY_HEADER}\n{third}{KEY_FOOTER}\n{first}", None),
             ("made public", f"{header}\n\n{first}{footer}\n", None),
             ("made private", f"{KEY_HEADER}\n\n{second}{KEY_FOOTER}\n", 3),
+            ("cut off below another", f"{header}\n{third}{footer}\n{KEY_HEADER}\n{first}", 6),
             ("taken out", f"{KEY_HEADER}\n", None),
             ("followed by a hash", f"{KEY_HEADER}\n{'0a' * 32}\n", None),
         )

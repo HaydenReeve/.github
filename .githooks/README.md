@@ -25,13 +25,13 @@ To find a numbered file, count down the list that `git diff --cached --name-only
 | `denylist` | Terms from your private denylist file, in any case |
 | `credential` | Secrets, through [gitleaks](https://github.com/gitleaks/gitleaks) and the rules in `gitleaks.toml`, and new content inside a private key |
 
-A `gitleaks:allow` comment, a `.gitleaks.toml` file, or a `.gitleaksignore` file can't silence the credential rule. Git's own settings and attributes can't hide a leak either, because the guard scans in an empty repository that reads none of them. When a match isn't a leak, reword the text. If gitleaks matches text that isn't a secret, you can instead add an allowlist entry to `gitleaks.toml` in [`HaydenReeve/.github`](https://github.com/HaydenReeve/.github/blob/main/.githooks/gitleaks.toml), then copy that file into this folder.
+A `gitleaks:allow` comment, a `.gitleaks.toml` file, or a `.gitleaksignore` file can't silence the credential rule. Git's own settings and attributes can't hide a leak either, because the guard scans in an empty repository that reads none of them. When a match isn't a leak, reword the text. If gitleaks matches text that isn't a secret, you can instead add an allowlist entry to `gitleaks.toml` in [`HaydenReeve/.github`](https://github.com/HaydenReeve/.github/blob/main/.githooks/gitleaks.toml), then copy that file into this folder. An entry can't clear a line below the first line of a private key. Where that first line is only a quote, quote the key's last line below it.
 
 These leaks still pass:
 
 - The hooks don't read a commit's author, the message of a tag, or a file that Git calls binary, such as an image or a UTF-16 file.
 - In a file's name, they find a profile path only at the root of the repository, so `backup/home/<user>/` can pass.
-- The credential rule skips files that `gitleaks` expects to be safe, such as an SVG image, an npm lock file, or any file with `gitleaks.toml` in its path.
+- `gitleaks` skips files that it expects to be safe, such as an SVG image, an npm lock file, or any file with `gitleaks.toml` in its path.
 - A match that looks like a placeholder to `gitleaks` passes, such as an AWS key that ends in `EXAMPLE`.
 - Some types of credential pass when they touch other text. In a file's name, a branch name, or a commit message, a `-`, `_`, `~`, `+`, or `=` beside the key can hide it, as in `<key>-old.txt`. Any other punctuation that joins a key to other text can hide one that contains dots or slashes itself, as in `<SendGrid key>.txt`. Inside a file, most punctuation can hide a key. When a file's name passes this way, a finding inside that file prints the name.
 

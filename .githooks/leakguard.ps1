@@ -25,6 +25,7 @@ pushed ref.
 - The profile-path rule includes Git Bash's /c/Users and WSL's /mnt/c/Users.
 - Git can keep part of a large index in a second file, named sharedindex.
 - The ^{commit} after a pushed object stops the push of a tag on a file or a folder.
+- An object name of only zeros means that the push deletes a branch.
 - A line break in a file's name would split a finding in two, so it prints as ?.
 #>
 
@@ -165,19 +166,27 @@ function ConvertFrom-GitName([string]$Name) {
 
 <#
 .DESCRIPTION
-Checks the first added line that looks like key content, and adds a finding when a private
-key is open there. The nearest first or last line of a key above it, in the file as the
-change leaves it, says so. A change that holds a whole private key is left to gitleaks.
+Adds a finding for the first added line that looks like key content inside an open private
+key. The nearest first or last line of a key or a certificate above it, in the file as the
+change leaves it, says what is open. Gitleaks finds a private key that is whole in the
+added lines.
 #>
 function Test-KeyPart([hashtable]$Source, [string]$Blob) {
     $content = '^(?=.*[A-Z])(?=.*[a-z])(?=.*\d)(?>\W*)(?>[A-Za-z0-9+/\\]{40,})\W*$'
-    $first = @($Source.Text -cmatch $content)[0]
-    if (-not $first -or "$($Source.Text)" -match '-----BEGIN [A-Z0-9 ]*PRIVATE KEY.*-----END ') { return }
-    $index = $Source.Text.IndexOf($first)
-    $markers = git -C $repository grep -ianoE -e '-----(BEGIN|END) [A-Z0-9 ]+' $Blob
+    $whole = '-----BEGIN [A-Z0-9 ]*PRIVATE KEY(?: BLOCK)?-----.{47,}-----END [A-Z0-9 ]*KEY'
+    if (-not ($Source.Text -cmatch $content) -or "$($Source.Text)" -match $whole) { return }
+    $markers = @(git -C $repository grep -ianoE -e '-----(BEGIN|END) [A-Z0-9 ]+' $Blob)
     if ($LASTEXITCODE -gt 1) { Fail 'git could not read a changed file' }
-    $nearest = $markers | Where-Object { [int]($_ -split ':')[1] -lt $Source.Line + $index } | Select-Object -Last 1
-    if ($nearest -match 'BEGIN .*PRIVATE KEY') { Add-Finding -Rule 'credential' -Source $Source -Index $index }
+    $next = 0; $open = $false
+    for ($n = 0; $n -lt $Source.Text.Count; $n++) {
+        while ($next -lt $markers.Count -and [int]($markers[$next] -split ':')[1] -lt $Source.Line + $n) {
+            $open = $markers[$next++] -match 'BEGIN .*PRIVATE KEY'
+        }
+        if ($open -and $Source.Text[$n] -cmatch $content) {
+            Add-Finding -Rule 'credential' -Source $Source -Index $n
+            return
+        }
+    }
 }
 
 <#
