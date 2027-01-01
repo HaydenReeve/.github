@@ -66,7 +66,6 @@ CANARIES = {
     "canary.py": "# This color is simply wrong.\n",
 }
 
-# A link to a Claude Code session, which is banned in public. A rule can quote it, and the comment quotes a suppression.
 SESSION = re.compile(r"(?:https?://)?claude\.ai/code/session\\?_\w+", re.IGNORECASE)
 # A comment that silences a rule. The comment can cover more than one line.
 MARKER = re.compile(r"(?:<!--\s*|^)vale\s+(?:off|styles?\s+=.*?|[^=<>]+=\s+(?:NO|off))\s*(?=-->|$)")
@@ -186,6 +185,7 @@ def lint(out: Path) -> None:
 
 
 def read_findings(result: Path, tool: str) -> list[Finding]:
+    """Takes any session link out of each message, because the check posts it in public, where the link is banned."""
     findings = [
         Finding(
             tool,
@@ -226,7 +226,8 @@ def read_verdict(out: Path) -> Verdict:
         list((Counter(read_findings(out / f"{side}-unmarked.json", FILES)) - Counter(seen)).elements())
         for side, seen in (("base", base), ("head", head))
     )
-    diff = CODE_SPAN.sub(lambda span: span[0].replace("<!--", ""), END.sub("", SESSION.sub("(session link)", read(out / "changes.diff"))))
+    diff = SESSION.sub("(session link)", read(out / "changes.diff"))
+    diff = CODE_SPAN.sub(lambda span: span[0].replace("<!--", ""), END.sub("", diff))
     change = Change(
         read_moves(out),
         parse_suppressions(diff, lambda path: MARKER),
