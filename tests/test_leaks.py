@@ -425,6 +425,7 @@ class PullRequestTests(RepositoryTest):
         )
         self.assertIn("1. Revoke each credential first.", comment)
         self.assertIn("2. Find each numbered file.", comment)
+        self.assertIn("use `--first-parent`", comment)
 
     def test_a_clean_pull_request_passes_beside_an_old_leak(self):
         self.git("switch", "-q", "main")
