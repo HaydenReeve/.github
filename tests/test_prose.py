@@ -118,7 +118,7 @@ class ProseTests(unittest.TestCase):
         )
 
     def test_the_comment_never_repeats_a_session_link(self):
-        # House bans the link, so it isn't written in full.
+        """House bans the link, so the code doesn't write it in full."""
         link = "https://claude.ai/code" + "/session_01AbC"
         for body in (f"It adds a page.\n\n{link}", f"Claude-Session: {link}"):
             with self.subTest(body=body):
