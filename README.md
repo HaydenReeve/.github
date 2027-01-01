@@ -263,6 +263,8 @@ An email address that contains `noreply` passes, and so does the GitHub support 
 
 The check runs `.githooks/leakguard.ps1`, the same script as the [local hooks](.githooks/README.md). The hooks stop a leak before it leaves your machine. The check catches one from a clone where the hooks didn't run.
 
+You don't need a copy of the guard in your repository. The check brings its own script, and the [hooks run from one shared clone](.githooks/README.md#setup).
+
 It reads every commit of the pull request with its message and the names of its new files, then the pull request's title and description. GitHub keeps every pushed commit, so a leak that a later commit deletes still fails. The pull request passes after you rewrite the branch without the leak.
 
 | Result | Outcome |
@@ -279,7 +281,7 @@ Each run posts one comment, and later runs update it. A pull request from a fork
 
 A rule can match text that isn't a leak, such as the SSH address of a Git remote, or a web route with a user's name. Reword the text.
 
-If gitleaks matches text that isn't a secret, you can instead add an allowlist entry to [`.githooks/gitleaks.toml`](.githooks/gitleaks.toml). A repository's check reads the entry once it calls a version that has it. Its hooks read the entry once you copy the file into its `.githooks/` folder.
+If gitleaks matches text that isn't a secret, you can instead add an allowlist entry to [`.githooks/gitleaks.toml`](.githooks/gitleaks.toml). A repository's check reads the entry once it calls a version that has it. Your hooks read it once your shared clone is at that version.
 
 ### Use it
 
