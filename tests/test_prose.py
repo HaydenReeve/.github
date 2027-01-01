@@ -264,6 +264,12 @@ class ProseTests(unittest.TestCase):
             r".*a\.py:4.*\n.*page\.md:5.*\n.*page\.md:9",
         )
 
+    def test_a_verbatim_sentence_passes_and_the_comment_lists_it(self):
+        sic = f"{COLOUR} [sic]"
+        code, new, comment = self.check({}, {"page.md": f"{sic} {COLOUR}\n"}, title=sic, body=f"It adds a page. {sic}")
+        self.assertEqual((code, new), (1, ["page.md:1 House.Spelling"]), self.log)
+        self.assertRegex(comment, r"\*\*1 new finding hidden by a suppression\*\*\n.*page\.md:1")
+
     def test_new_text_that_an_old_suppression_hides_is_listed(self):
         quote = f"{OFF} <!-- Quoted from the release notes. -->\n\n{LEVERAGE}\n\n"
         old = f"Text.\n\n{quote}{ON}\n\nMore text.\n"
