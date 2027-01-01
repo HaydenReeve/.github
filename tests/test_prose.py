@@ -143,6 +143,26 @@ class ProseTests(unittest.TestCase):
         off = "[**/eng.json]\nHouse.NegativePolarity = NO\n"
         self.assertEqual(self.check({}, {"eng.json": flat, ".vale.ini": off})[:2], (0, []), self.log)
 
+    def test_the_public_text_of_a_form_and_a_manifest_is_read(self):
+        form = {"name": "color", "body": [{"id": "color", "attributes": {"label": "The color", "value": COLOUR}}]}
+        code, new, _ = self.check(
+            {},
+            {
+                ".github/ISSUE_TEMPLATE/bug.yml": json.dumps(form, indent=2),
+                "assets/workshop.json": '{\n"tags": ["color"],\n"description": "The color.",\n"changeNote": "A color."\n}\n',
+                "manifest.json": '{\n"id": "color",\n"description": "The color."\n}\n',
+                "other.json": '{"description": "The color."}\n',
+            },
+        )
+        places = [
+            ".github/ISSUE_TEMPLATE/bug.yml:7",
+            ".github/ISSUE_TEMPLATE/bug.yml:8",
+            "assets/workshop.json:3",
+            "assets/workshop.json:4",
+            "manifest.json:3",
+        ]
+        self.assertEqual((code, sorted(new)), (1, [f"{place} House.Spelling" for place in places]), self.log)
+
     def test_english_text_that_vale_cannot_read_blocks_only_when_new(self):
         mark, comma = '\ufeff{"A": "x"}\n', '{"A": "x",}\n'
         old = {"a/eng.json": mark, "b/eng.json": comma}
