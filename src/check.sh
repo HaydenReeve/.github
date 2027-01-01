@@ -54,7 +54,7 @@ if [ -f "$store/last" ] && read -r known code < "$store/last" && [ "$known" = "$
 fi
 
 builds=
-## GitHub clears its runner's folder. On a computer, each repository has one folder, so a check also clears what an
+## GitHub clears its runner's folder. On a computer, each repository has one folder. A check therefore first clears what an
 ## earlier one left when something stopped it.
 if [ -z "${GITHUB_STEP_SUMMARY:-}" ]; then
   RUNNER_TEMP="$(dirname "$(mktemp -u)")/standards-$(git hash-object --stdin <<< "$store" | cut -c 1-12)"
@@ -104,7 +104,7 @@ if [ -z "$tools" ]; then
   tail -n +2 "$store/last"
   exit
 fi
-## The report fails the check when a tool in this list leaves no result.
+## The report fails the check when a tool in this list doesn't leave a result.
 echo "$tools" > "$out/tools"
 
 ## A failed tool doesn't stop the others, because the report decides the result.
