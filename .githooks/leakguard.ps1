@@ -165,6 +165,23 @@ function ConvertFrom-GitName([string]$Name) {
 
 <#
 .DESCRIPTION
+Checks the first added line that looks like key content, and adds a finding when a private
+key is open there. The nearest first or last line of a key above it, in the file as the
+change leaves it, says so. A change that holds a whole private key is left to gitleaks.
+#>
+function Test-KeyPart([hashtable]$Source, [string]$Blob) {
+    $content = '^(?=.*[A-Z])(?=.*[a-z])(?=.*\d)(?>\W*)(?>[A-Za-z0-9+/\\]{40,})\W*$'
+    $first = @($Source.Text -cmatch $content)[0]
+    if (-not $first -or "$($Source.Text)" -match '-----BEGIN [A-Z0-9 ]*PRIVATE KEY.*-----END ') { return }
+    $index = $Source.Text.IndexOf($first)
+    $markers = git -C $repository grep -ianoE -e '-----(BEGIN|END) [A-Z0-9 ]+' $Blob
+    if ($LASTEXITCODE -gt 1) { Fail 'git could not read a changed file' }
+    $nearest = $markers | Where-Object { [int]($_ -split ':')[1] -lt $Source.Line + $index } | Select-Object -Last 1
+    if ($nearest -match 'BEGIN .*PRIVATE KEY') { Add-Finding -Rule 'credential' -Source $Source -Index $index }
+}
+
+<#
+.DESCRIPTION
 Scans the added lines and the new file names of a diff from Get-Diff. Git lists every
 changed file with its status before the first hunk. A renamed file has two names, and the
 last one is new.
@@ -180,7 +197,9 @@ function Test-Diff([string[]]$DiffLines, [string]$Prefix) {
             if ($line.StartsWith([char]'+')) {
                 $added.Add($line.Substring(1))
                 if (--$newLeft -eq 0) {
-                    Add-Source @{ Place = "$Prefix$file"; Line = $newLine; Text = $added; File = $file }
+                    $source = @{ Place = "$Prefix$file"; Line = $newLine; Text = $added; File = $file }
+                    Add-Source $source
+                    Test-KeyPart $source $blob
                 }
             }
             elseif ($line.StartsWith([char]'-')) { $oldLeft-- }
@@ -196,6 +215,7 @@ function Test-Diff([string[]]$DiffLines, [string]$Prefix) {
                 Names = "$Prefix$name"; Number = "${Prefix}file $fileCount"
             }
         }
+        elseif ($line -match '^index \w+\.\.(\w+)') { $blob = $Matches[1] }
         elseif ($line -match '^\+\+\+ (.*?)\t?$') {
             $file = (ConvertFrom-GitName $Matches[1]) -replace '^b/'
         }

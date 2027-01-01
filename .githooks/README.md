@@ -14,7 +14,7 @@ Each finding prints only its rule and location:
 | `1a2b3c4:message:3` | Line 3 of the commit's message |
 | `1a2b3c4:branch name:1` | The name of the first pushed branch or tag |
 
-To find a numbered file, count down the list that `git diff --cached --name-only` prints for a commit, or `git show --remerge-diff --format= --name-only <commit>` for a push.
+To find a numbered file, count down the list that `git diff --cached --name-only` prints for a commit, or `git show --remerge-diff --format= --name-only <commit>` for a push. For a merge of three or more branches, use `--first-parent` in place of `--remerge-diff`.
 
 | Rule | Blocks |
 | --- | --- |
@@ -23,9 +23,9 @@ To find a numbered file, count down the list that `git diff --cached --name-only
 | `email` | Email addresses, except `noreply` addresses and the GitHub support address that Dependabot signs with. Names such as `icon@2x.png` and `lodash@4.17.21.patch` pass. |
 | `identity` | The current username, computer name, git `user.email`, git `user.name`, and each word in `user.name`, each at least three characters long, in any case |
 | `denylist` | Terms from your private denylist file, in any case |
-| `credential` | Secrets, through [gitleaks](https://github.com/gitleaks/gitleaks) and the rules in `gitleaks.toml` |
+| `credential` | Secrets, through [gitleaks](https://github.com/gitleaks/gitleaks) and the rules in `gitleaks.toml`, and new content inside a private key |
 
-A `gitleaks:allow` comment, a `.gitleaks.toml` file, or a `.gitleaksignore` file can't silence the credential rule. Git's own settings and attributes can't hide a leak either, because the guard scans in an empty repository that reads none of them. When a match isn't a leak, reword the text. If the `credential` rule matches text that isn't a secret, you can instead add an allowlist entry to `gitleaks.toml` in [`HaydenReeve/.github`](https://github.com/HaydenReeve/.github/blob/main/.githooks/gitleaks.toml), then copy that file into this folder.
+A `gitleaks:allow` comment, a `.gitleaks.toml` file, or a `.gitleaksignore` file can't silence the credential rule. Git's own settings and attributes can't hide a leak either, because the guard scans in an empty repository that reads none of them. When a match isn't a leak, reword the text. If gitleaks matches text that isn't a secret, you can instead add an allowlist entry to `gitleaks.toml` in [`HaydenReeve/.github`](https://github.com/HaydenReeve/.github/blob/main/.githooks/gitleaks.toml), then copy that file into this folder.
 
 These leaks still pass:
 

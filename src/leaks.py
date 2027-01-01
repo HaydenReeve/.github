@@ -95,7 +95,8 @@ def purge_steps(leaks: list[Leak], base: str) -> list[str]:
         steps += [
             (
                 "Find each numbered file. Its name holds a leak, so this comment can't show it. Count down the list "
-                "that `git show --remerge-diff --format= --name-only <commit>` prints."
+                "that `git show --remerge-diff --format= --name-only <commit>` prints. For a merge of three or more "
+                "branches, use `--first-parent` in place of `--remerge-diff`."
             )
         ]
     if commits:
@@ -165,7 +166,7 @@ def markdown(new: Scan | None, old: Scan | None, exempt: set[str], base: str, ru
             "",
             (
                 "If a match isn't a leak, "
-                "reword it. For a credential match, you can instead add an entry to the [shared gitleaks file]"
+                "reword it. For a credential that gitleaks matched, you can instead add an entry to the [shared gitleaks file]"
                 "(https://github.com/HaydenReeve/.github/blob/main/.githooks/gitleaks.toml), then update this "
                 "repository to the version that has it."
             ),
