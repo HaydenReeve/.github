@@ -117,6 +117,15 @@ class ProseTests(unittest.TestCase):
             ],
         )
 
+    def test_the_comment_never_repeats_a_session_link(self):
+        # House bans the link, so it isn't written in full.
+        link = "https://claude.ai/code" + "/session_01AbC"
+        for body in (f"It adds a page.\n\n{link}", f"Claude-Session: {link}"):
+            with self.subTest(body=body):
+                code, new, comment = self.check({}, {"page.md": "# Page\n"}, body=body)
+                self.assertEqual((code, len(new)), (1, 1), self.log)
+                self.assertNotIn("session_", comment + self.log)
+
     def test_the_english_text_of_a_user_interface_is_read(self):
         bad = "Your name, your Steam ID, and your files are never sent."
         good = "Your name, your Steam ID, and your files stay on your PC."
@@ -454,6 +463,11 @@ class IssueTests(unittest.TestCase):
         for author in ("NONE", "CONTRIBUTOR", "FIRST_TIME_CONTRIBUTOR"):
             self.assertEqual(self.save(body=COLOUR, author=author), (0, {}), author)
         self.assertEqual(len(self.save(body=COLOUR, author="COLLABORATOR")[1]), 1)
+
+    def test_the_comment_never_repeats_a_session_link(self):
+        comments = self.save(body="See https://claude.ai/code" + "/session_01AbC")[1]
+        self.assertRegex(*comments.values(), "House.AttributionFooter")
+        self.assertNotIn("session_", "".join(comments.values()) + self.log)
 
     def test_no_marker_silences_a_rule(self):
         self.assertEqual(len(self.save(body=f"{OFF} <!-- Quoted from the notes. -->\n\n{COLOUR}")[1]), 1)
