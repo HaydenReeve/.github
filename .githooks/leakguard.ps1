@@ -131,9 +131,9 @@ Tests each line of a text against the rules, and keeps the text for the credenti
 A text is a commit's message, the pull request's text, or the name of a branch or a file.
 It can also be the lines that a commit adds to one place in a file.
 
-A source has its Text, the Place to print, and the number of its first Line there. Lines
-from a file also have File, the file's path. The name of a file also has Names, the place
-that a leak in it hides, and Number, the text to print there.
+A source has its Text, the Place to print, and the number of its first Line there. For
+lines from a file, it also has File, the file's path. For a file's name, it also has
+Names, the place that a leak in it hides, and Number, the text to print there.
 #>
 function Add-Source([hashtable]$Source) {
     $sources.Add($Source)

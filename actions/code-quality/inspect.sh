@@ -51,7 +51,7 @@ comm -23 <(git --icase-pathspecs ls-files '*.csproj' | sort) \
 ## Removes every rule file in the repository, because one in a folder would override the shared rules there.
 git --icase-pathspecs rm -r --quiet --ignore-unmatch -- \
   '*.editorconfig' '*.globalconfig' '*.dotsettings' '*.dotsettings.user'
-## A project names this file, and its build stops when the file is missing.
+## The build of a project that names this file stops when the file is missing.
 git --icase-pathspecs ls-files -z '*codemetricsconfig.txt' | xargs -0 -r -n1 cp "$rules/CodeMetricsConfig.txt"
 mkdir -p .config
 cp "$rules/dotnet-tools.json" .config/dotnet-tools.json
