@@ -182,6 +182,13 @@ class ProseTests(unittest.TestCase):
         code, new, _ = self.check({}, old)
         self.assertEqual((code, sorted(new)), (1, ["a/eng.json:0 E201", "b/eng.json:0 E201"]), self.log)
 
+    def test_a_comment_that_looks_like_front_matter_blocks_only_when_new(self):
+        old = {"build.yml": "# ---\n# Build settings\n# ---\nname: Build\n"}
+        self.assertEqual(self.check(old, {**old, "page.md": "# Page\n"})[:2], (0, []), self.log)
+        code, new, _ = self.check({}, {**old, "page.md": f"# Page\n\n{COLOUR}\n"})
+        self.assertEqual((code, len(new)), (1, 2), new)
+        self.assertRegex(" ".join(sorted(new)), r"^build\.yml:\d+ E201 page\.md:3 House\.Spelling$")
+
     def test_old_text_never_blocks(self):
         old = f"# Page\n\n{COLOUR}\n\n{LEVERAGE}\n"
         code, new, comment = self.check(

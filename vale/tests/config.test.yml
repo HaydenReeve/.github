@@ -127,12 +127,6 @@
     export const behavior = "behavior";
   want: |
     1:8:House.Spelling:Use Australian spelling: 'behaviour' instead of 'behavior'.
-- name: ignores PowerShell
-  format: ps1
-  input: |
-    # The behavior changed.
-    $behavior = 1
-  want: ''
 - name: checks comments in .py files and ignores the code
   format: py
   input: |
@@ -154,6 +148,106 @@
     const node = <p className="behavior">behavior</p>;
   want: |
     1:8:House.Spelling:Use Australian spelling: 'behaviour' instead of 'behavior'.
+- name: checks comments in .ps1 files and ignores the code
+  format: ps1
+  input: |
+    <#
+    .DESCRIPTION
+    The behavior changed.
+    The `behavior` field stayed.
+    .EXAMPLE
+        Set-Behavior -Behavior behavior
+    .NOTES
+    The behavior stayed.
+    #>
+    param($Path)
+    <# Its behavior changed. #>
+    $behavior = "#behavior", @"
+    # The behavior in a text.
+    "@
+    # A wrapped comment about
+    # the behavior of a script.
+    #Requires -Module behavior
+  want: |
+    3:5:House.Spelling:Use Australian spelling: 'behaviour' instead of 'behavior'.
+    8:5:House.Spelling:Use Australian spelling: 'behaviour' instead of 'behavior'.
+    11:8:House.Spelling:Use Australian spelling: 'behaviour' instead of 'behavior'.
+    16:7:House.Spelling:Use Australian spelling: 'behaviour' instead of 'behavior'.
+- name: checks comments in .psm1 files and ignores the code
+  format: psm1
+  input: |
+    # The behavior changed.
+    $behavior = 1
+  want: |
+    1:7:House.Spelling:Use Australian spelling: 'behaviour' instead of 'behavior'.
+- name: checks comments in .sh files and ignores the code
+  format: sh
+  input: |
+    # The behavior changed.
+    echo "${behavior#behavior}" '# behavior' <<< behavior
+    cat << END
+    # The behavior in a text.
+    END
+    # A wrapped comment about
+    # the `behavior` and behavior of a script.
+  want: |
+    1:7:House.Spelling:Use Australian spelling: 'behaviour' instead of 'behavior'.
+    7:22:House.Spelling:Use Australian spelling: 'behaviour' instead of 'behavior'.
+- name: checks comments in .bash files and ignores the code
+  format: bash
+  input: |
+    # The behavior changed.
+    behavior=1
+  want: |
+    1:7:House.Spelling:Use Australian spelling: 'behaviour' instead of 'behavior'.
+- name: checks comments in .yml files and ignores the values
+  format: yml
+  input: |
+    # The behavior changed.
+    behavior: "the behavior # behavior" # Its behavior changed.
+    run: |
+      # The behavior in a script.
+    list:
+      # A wrapped comment about
+      # the `behavior` and behavior of a job.
+      - behavior
+  want: |
+    1:7:House.Spelling:Use Australian spelling: 'behaviour' instead of 'behavior'.
+    2:43:House.Spelling:Use Australian spelling: 'behaviour' instead of 'behavior'.
+    7:24:House.Spelling:Use Australian spelling: 'behaviour' instead of 'behavior'.
+- name: checks comments in .yaml files and ignores the values
+  format: yaml
+  input: |
+    # The behavior changed.
+    behavior: 1
+  want: |
+    1:7:House.Spelling:Use Australian spelling: 'behaviour' instead of 'behavior'.
+- name: checks comments in .toml files and ignores the values
+  format: toml
+  input: |
+    # The behavior changed.
+    behavior = "the behavior # behavior" # Its behavior changed.
+  want: |
+    1:7:House.Spelling:Use Australian spelling: 'behaviour' instead of 'behavior'.
+    2:44:House.Spelling:Use Australian spelling: 'behaviour' instead of 'behavior'.
+- name: obeys a suppression in a YAML comment
+  format: yml
+  input: |
+    # <!-- vale House.Spelling = NO --> <!-- A reason for the next line. -->
+    # The behavior changed.
+    # <!-- vale House.Spelling = YES -->
+    # Its behavior changed.
+  want: |
+    4:7:House.Spelling:Use Australian spelling: 'behaviour' instead of 'behavior'.
+- name: obeys a suppression in a PowerShell comment
+  format: ps1
+  input: |
+    # <!-- vale House.Spelling = NO --> <!-- A reason for the next line. -->
+    # The behavior changed.
+    # <!-- vale House.Spelling = YES -->
+    # Its behavior changed.
+  want: |
+    4:7:House.Spelling:Use Australian spelling: 'behaviour' instead of 'behavior'.
 - name: leaves a negative promise in a comment alone
   format: py
   input: |

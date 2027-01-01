@@ -1,0 +1,16 @@
+# Reads the comments in a shell script as Markdown, because a view can't use Vale's grammar for it. Lines of comment in a
+# row are one text. It skips a here-document, up to the next line of one word. It misses a comment after code,
+# and a comment with no space after the `#`.
+engine: textfsm
+template: |
+  Value List Comment (.*?)
+
+  Start
+    ^\s*#+\s+${Comment}$$
+    ^.*[^<]<<-?\s*["'\\]?[A-Za-z_] -> Text
+
+  Text
+    ^\s*\w+$$ -> Start
+scopes:
+  - expr: Comment
+    type: md

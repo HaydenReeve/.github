@@ -1,0 +1,5 @@
+# Reads the comments in YAML and TOML as Markdown, and nothing else. Lines of comment in a row are one text.
+engine: tree-sitter
+scopes:
+  - expr: (comment)+ @comment
+    type: md

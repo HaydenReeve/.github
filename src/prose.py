@@ -118,8 +118,9 @@ def lint_text(out: Path) -> None:
 def run_vale(out: Path, folder: str, config: str, result: str) -> None:
     """Leaves Vale's findings in `result`, or no file at all when Vale fails.
 
-    Vale fails when the front matter of any file, or any `eng.json`, isn't valid, even in a file that the pull request
-    doesn't touch. That becomes a finding, which the gate pairs like any other, and Vale reads the rest.
+    Vale fails when the front matter of any file, or any JSON that it reads, isn't valid, even in a file that the pull
+    request doesn't touch. That becomes a finding, which the gate pairs like any other, and Vale reads the rest.
+    An error in the settings names a file outside the folder, and it stops the check.
     """
 
     def run() -> tuple[subprocess.CompletedProcess[str], list[dict]]:
@@ -143,22 +144,21 @@ def run_vale(out: Path, folder: str, config: str, result: str) -> None:
                 continue
             # For JSON, Vale gives the config as the path, and starts the text with the file's name.
             name, _, reason = error["Text"].partition(": ")
-            if name.endswith("eng.json"):
+            if name.endswith(".json"):
                 error = {**error, "Path": name, "Text": reason}
-            if error["Path"] not in unreadable:
+            if error["Path"] not in unreadable and (out / folder / error["Path"]).is_relative_to(out / folder):
                 found[error["Path"]] = error
         if not found:
             break
         for name, error in found.items():
             path = out / folder / name
             content = path.read_bytes()
-            if path.name.endswith("eng.json"):
+            if path.suffix == ".md" and (block := FRONT_MATTER.match(content)):
+                error["Match"] = block[0].decode("utf-8", "replace")
+                rest = b"\n" * block[0].count(b"\n") + content[block.end() :]
+            else:
                 # Vale reads nothing in the file, so its whole text is the match.
                 error["Match"], rest = content.decode("utf-8", "replace"), b"{}"
-            else:
-                block = FRONT_MATTER.match(content)
-                error["Match"] = block[0].decode("utf-8", "replace") if block else ""
-                rest = FRONT_MATTER.sub(lambda match: b"\n" * match[0].count(b"\n"), content)
             path.write_bytes(rest)
         unreadable |= found
         done, errors = run()
@@ -174,7 +174,7 @@ def run_vale(out: Path, folder: str, config: str, result: str) -> None:
                 "Check": error["Code"],
                 "Severity": "error",
                 "Match": error["Match"],
-                "Message": f"Vale can't read this: {error['Text']}. Fix it, or exempt the file in .vale.ini.",
+                "Message": f"Vale can't read this: {' '.join(error['Text'].split())}. Fix it, or exempt the file in .vale.ini.",
             }
         )
     (out / result).write_text(json.dumps(findings), encoding="utf-8")
