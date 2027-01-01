@@ -160,7 +160,7 @@
     # Your files are never sent.
   want: ''
 - name: reads the public text of a manifest at any depth, and ignores the rest
-  rule: House.Spelling
+  rule: styles/House/Spelling.yml
   format: json
   view: Descriptions
   input: |
