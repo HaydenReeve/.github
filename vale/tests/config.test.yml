@@ -228,7 +228,7 @@
 - name: obeys a suppression in a YAML comment
   format: yml
   input: |
-    # <!-- vale House.Spelling = NO -->
+    # <!-- vale House.Spelling = NO --> <!-- A reason for the next line. -->
     # The behavior changed.
     # <!-- vale House.Spelling = YES -->
     # Its behavior changed.
@@ -237,7 +237,7 @@
 - name: obeys a suppression in a PowerShell comment
   format: ps1
   input: |
-    # <!-- vale House.Spelling = NO -->
+    # <!-- vale House.Spelling = NO --> <!-- A reason for the next line. -->
     # The behavior changed.
     # <!-- vale House.Spelling = YES -->
     # Its behavior changed.
