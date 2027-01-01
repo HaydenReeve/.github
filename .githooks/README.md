@@ -25,7 +25,9 @@ To find a numbered file, count down the list that `git diff --cached --name-only
 | `denylist` | Terms from your private denylist file, in any case |
 | `credential` | Secrets, through [gitleaks](https://github.com/gitleaks/gitleaks) and the rules in `gitleaks.toml`, and new content inside a private key |
 
-A `gitleaks:allow` comment, a `.gitleaks.toml` file, or a `.gitleaksignore` file can't silence the credential rule. Git's own settings and attributes can't hide a leak either, because the guard scans in an empty repository that reads none of them. When a match isn't a leak, reword the text. If gitleaks matches text that isn't a secret, you can instead add an allowlist entry to `gitleaks.toml` in [`HaydenReeve/.github`](https://github.com/HaydenReeve/.github/blob/main/.githooks/gitleaks.toml), then copy that file into this folder. An entry can't clear a line below the first line of a private key. Where that first line is only a quote, quote the key's last line below it.
+A `gitleaks:allow` comment, a `.gitleaks.toml` file, or a `.gitleaksignore` file can't silence the credential rule. Git's own settings and attributes can't hide a leak either, because the guard scans in an empty repository that reads none of them.
+
+When a match isn't a leak, reword the text. If gitleaks matches text that isn't a secret, you can instead add an allowlist entry to `gitleaks.toml` in [`HaydenReeve/.github`](https://github.com/HaydenReeve/.github/blob/main/.githooks/gitleaks.toml), then copy that file into this folder. An entry can't clear a line below the first line of a private key. Where that first line is only a quote, quote the key's last line below it.
 
 These leaks still pass:
 
