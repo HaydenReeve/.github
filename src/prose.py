@@ -111,6 +111,7 @@ def run_vale(out: Path, folder: str, config: str, result: str) -> None:
 
     Vale fails when the front matter of any file, or any JSON that it reads, isn't valid, even in a file that the pull
     request doesn't touch. That becomes a finding, which the gate pairs like any other, and Vale reads the rest.
+    An error in the settings names a file outside the folder, and it stops the check.
     """
 
     def run() -> tuple[subprocess.CompletedProcess[str], list[dict]]:
@@ -136,7 +137,7 @@ def run_vale(out: Path, folder: str, config: str, result: str) -> None:
             name, _, reason = error["Text"].partition(": ")
             if name.endswith(".json"):
                 error = {**error, "Path": name, "Text": reason}
-            if error["Path"] not in unreadable:
+            if error["Path"] not in unreadable and (out / folder / error["Path"]).is_relative_to(out / folder):
                 found[error["Path"]] = error
         if not found:
             break
@@ -164,7 +165,7 @@ def run_vale(out: Path, folder: str, config: str, result: str) -> None:
                 "Check": error["Code"],
                 "Severity": "error",
                 "Match": error["Match"],
-                "Message": f"Vale can't read this: {error['Text']}. Fix it, or exempt the file in .vale.ini.",
+                "Message": f"Vale can't read this: {' '.join(error['Text'].split())}. Fix it, or exempt the file in .vale.ini.",
             }
         )
     (out / result).write_text(json.dumps(findings), encoding="utf-8")
