@@ -251,13 +251,13 @@ class ProseTests(unittest.TestCase):
         """Each mention of an AI here, and each name like one, signs nothing."""
         page = {"page.md": f"# Page\n\n{COLOUR}\n\n{OFF}\n"}
         person = ("Claude Dupont", f"claude@{HOST}")
+        honest = "No AI assistance was used. It was not written with AI, and I used Cursor.SetCursor."
         stranger = {
             "title": "Changed the color",
-            "body": "It fixes the crash when the Copilot key moves the cursor. Claude Code still opens. No AI assistance "
-            "was used, it was not written with AI, and I used Cursor.SetCursor.",
+            "body": "It fixes the crash when the Copilot key moves the cursor. Claude Code still opens.",
             "association": "FIRST_TIME_CONTRIBUTOR",
             "fork": True,
-            "commits": [(person, f"Added a page\n\nCo-authored-by: Devin Reed <devin@{HOST}>")],
+            "commits": [(person, f"{honest}\n\nCo-authored-by: Devin Reed <devin@{HOST}>")],
         }
         code, new, comment = self.check({}, page, **stranger)
         self.assertEqual((code, new), (0, ["page.md:3 House.Spelling", "title.md:1 House.Spelling"]), self.log)
